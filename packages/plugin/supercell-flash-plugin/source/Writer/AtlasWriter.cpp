@@ -31,7 +31,7 @@ namespace sc::Adobe {
         }
 
         for (flash::ShapeDrawBitmapCommandVertex& vertex : command.vertices) {
-            PointUV uv(vertex.u, vertex.v);
+            PointUV uv(static_cast<uint16_t>(vertex.u), static_cast<uint16_t>(vertex.v));
             PointF xy(vertex.x, vertex.y);
             transform.transform_point(uv);
 
@@ -113,7 +113,7 @@ namespace sc::Adobe {
 
         AtlasGenerator::Generator generator(generator_config);
 
-        uint16_t texture_count = 0;
+        size_t texture_count = 0;
 
         try {
             texture_count = generator.generate(items);
@@ -176,7 +176,7 @@ namespace sc::Adobe {
         }
 
         uint16_t command_index = 0;
-        uint16_t shape_index = (m_writer.swf.shapes.size() - m_writer.m_graphic_groups.size());
+        uint16_t shape_index = static_cast<uint16_t>(m_writer.swf.shapes.size() - m_writer.m_graphic_groups.size());
         for (uint32_t group_index = 0; m_writer.m_graphic_groups.size() > group_index; group_index++, shape_index++) {
             flash::Shape& shape = m_writer.swf.shapes[shape_index];
             StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];

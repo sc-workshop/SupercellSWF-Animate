@@ -500,7 +500,7 @@ namespace sc::flash {
     }
 
     void removeUnusedTextures(SupercellSWF& swf) {
-        std::map<uint16_t, SWFTexture> used_textures;
+        std::map<uint32_t, SWFTexture> used_textures;
 
         for (const auto& shape : swf.shapes) {
             for (const auto& command : shape.commands) {
@@ -508,12 +508,12 @@ namespace sc::flash {
             }
         }
 
-        uint16_t index = 0;
+        uint32_t index = 0;
         SupercellSWF::TextureArray new_textures;
         new_textures.reserve((uint32_t) used_textures.size());
 
-        std::unordered_map<uint16_t, uint16_t> texture_indices_mapping;
-        for (std::map<uint16_t, SWFTexture>::iterator it = used_textures.begin(); it != used_textures.end(); ++it) {
+        std::unordered_map<uint32_t, uint32_t> texture_indices_mapping;
+        for (std::map<uint32_t, SWFTexture>::iterator it = used_textures.begin(); it != used_textures.end(); ++it) {
             new_textures.push_back(it->second);
             texture_indices_mapping[it->first] = index++;
         }

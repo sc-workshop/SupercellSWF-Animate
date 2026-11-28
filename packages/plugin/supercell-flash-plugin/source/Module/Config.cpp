@@ -58,8 +58,8 @@ namespace sc::Adobe {
         hasExternalTextureFile = data["hasExternalTextureFile"];
         compressExternalTextureFile = data["compressExternalTextureFile"];
 
-        textureMaxWidth = data["textureMaxWidth"];
-        textureMaxHeight = data["textureMaxHeight"];
+        textureMaxWidth = static_cast<uint16_t>(data["textureMaxWidth"].get<uint32_t>());
+        textureMaxHeight = static_cast<uint16_t>(data["textureMaxHeight"].get<uint32_t>());
 
         if (data["compressionMethod"].is_number_unsigned()) {
             compression = static_cast<sc::flash::Signature>(data["compressionMethod"]);

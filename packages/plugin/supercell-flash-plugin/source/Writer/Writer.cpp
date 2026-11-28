@@ -438,16 +438,16 @@ namespace sc::Adobe {
         BankLookup& lookup = m_bank_lookups[bank_index];
 
         // Both banks are append-only, so only the tail has to be inserted.
-        for (size_t i = lookup.synced_matrices; i < bank.matrices.size(); i++) {
+        for (uint16_t i = lookup.synced_matrices; i < bank.matrices.size(); i++) {
             uint32_t cells[6];
             MatrixCells(bank.matrices[i], cells);
-            lookup.matrix_cells[CellKey(cells)].push_back((uint16_t) i);
+            lookup.matrix_cells[CellKey(cells)].push_back(i);
         }
         lookup.synced_matrices = bank.matrices.size();
 
-        for (size_t i = lookup.synced_colors; i < bank.color_transforms.size(); i++) {
+        for (uint16_t i = lookup.synced_colors; i < bank.color_transforms.size(); i++) {
             // Keep the first occurrence, which is what the linear scan returns.
-            lookup.color_indices.emplace(PackColorTransform(bank.color_transforms[i]), (uint16_t) i);
+            lookup.color_indices.emplace(PackColorTransform(bank.color_transforms[i]), i);
         }
         lookup.synced_colors = bank.color_transforms.size();
     }

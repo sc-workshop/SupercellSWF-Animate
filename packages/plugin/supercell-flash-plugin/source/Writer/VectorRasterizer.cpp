@@ -182,8 +182,8 @@ namespace sc::Adobe {
     }
 
     bool VectorRasterizer::CreateCanvas(const SkRect& bound, float resolution) {
-        uint16_t width = std::ceil(bound.width()) * resolution;
-        uint16_t height = std::ceil(bound.height()) * resolution;
+        uint16_t width = static_cast<uint16_t>(std::ceil(bound.width()) * resolution);
+        uint16_t height = static_cast<uint16_t>(std::ceil(bound.height()) * resolution);
         if (width == 0 || height == 0)
             return false;
 
@@ -324,14 +324,15 @@ namespace sc::Adobe {
 
         switch (fill.type) {
             case VectorRegion::GradientFill::FillType::Linear: {
-                const SkPoint points[2] = {SkPoint::Make(-0x333, 0), SkPoint::Make(0x333, 0)};
+                const SkPoint points[2] = {SkPoint::Make(static_cast<float>(-0x333), 0.f),
+                                           SkPoint::Make(static_cast<float>(0x333), 0.f)};
                 shader = SkShaders::LinearGradient(points, gradient, &pattern_matrix);
             } break;
             case VectorRegion::GradientFill::FillType::Radial: {
-                shader = SkShaders::TwoPointConicalGradient(SkPoint::Make(fill.focal_point, 0.f),
+                shader = SkShaders::TwoPointConicalGradient(SkPoint::Make(static_cast<float>(fill.focal_point), 0.f),
                                                             0.0f,
                                                             SkPoint::Make(0.f, 0.f),
-                                                            0x333,
+                                                            static_cast<float>(0x333),
                                                             gradient,
                                                             &pattern_matrix);
             } break;

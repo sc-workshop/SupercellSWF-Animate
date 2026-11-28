@@ -295,13 +295,13 @@ namespace sc::Adobe::Cache {
         if (writer.m_object.scaling_grid)
             WriteRect(stream, *writer.m_object.scaling_grid);
 
-        stream.WriteScalar(static_cast<uint32_t>(writer.m_object.frames.size()));
+        stream.WriteScalar(writer.m_object.frames.size());
         for (const flash::MovieClipFrame& frame : writer.m_object.frames) {
             stream.WriteString(frame.label.string());
             stream.WriteScalar(frame.elements_count);
         }
 
-        stream.WriteScalar(static_cast<uint32_t>(writer.m_object.childrens.size()));
+        stream.WriteScalar(writer.m_object.childrens.size());
         for (const flash::DisplayObjectInstance& child : writer.m_object.childrens) {
             stream.WriteScalar(child.id);
             stream.WriteScalar(static_cast<uint8_t>(child.blend_mode));
@@ -315,15 +315,15 @@ namespace sc::Adobe::Cache {
             stream.WriteScalar(element.colorTransform_index);
         }
 
-        stream.WriteScalar(static_cast<uint32_t>(writer.m_bank.matrices.size()));
+        stream.WriteScalar(writer.m_bank.matrices.size());
         for (const flash::Matrix2D& matrix : writer.m_bank.matrices)
             WriteMatrix(stream, matrix);
 
-        stream.WriteScalar(static_cast<uint32_t>(writer.m_bank.color_transforms.size()));
+        stream.WriteScalar(writer.m_bank.color_transforms.size());
         for (const flash::ColorTransform& color : writer.m_bank.color_transforms)
             WriteColorTransform(stream, color);
 
-        stream.WriteScalar(static_cast<uint32_t>(writer.m_bank.movieclip_elements.size()));
+        stream.WriteScalar(writer.m_bank.movieclip_elements.size());
         if (!writer.m_bank.movieclip_elements.empty()) {
             stream.Write(writer.m_bank.movieclip_elements.data(), writer.m_bank.movieclip_elements.size());
         }
@@ -358,19 +358,19 @@ namespace sc::Adobe::Cache {
         else
             writer.m_object.scaling_grid.reset();
 
-        const uint32_t frameCount = stream.ReadScalar<uint32_t>();
+        const uint16_t frameCount = stream.ReadScalar<uint16_t>();
         writer.m_object.frames.clear();
         writer.m_object.frames.reserve(frameCount);
-        for (uint32_t i = 0; i < frameCount; ++i) {
+        for (uint16_t i = 0; i < frameCount; ++i) {
             auto& frame = writer.m_object.frames.emplace_back();
             frame.label = flash::SWFString(stream.ReadString());
             frame.elements_count = stream.ReadScalar<uint32_t>();
         }
 
-        const uint32_t childCount = stream.ReadScalar<uint32_t>();
+        const uint16_t childCount = stream.ReadScalar<uint16_t>();
         writer.m_object.childrens.clear();
         writer.m_object.childrens.reserve(childCount);
-        for (uint32_t i = 0; i < childCount; ++i) {
+        for (uint16_t i = 0; i < childCount; ++i) {
             auto& child = writer.m_object.childrens.emplace_back();
             child.id = stream.ReadScalar<uint16_t>();
             child.blend_mode = static_cast<flash::DisplayObjectInstance::BlendMode>(stream.ReadScalar<uint8_t>());
@@ -387,16 +387,16 @@ namespace sc::Adobe::Cache {
             element.colorTransform_index = stream.ReadScalar<uint16_t>();
         }
 
-        const uint32_t matrixCount = stream.ReadScalar<uint32_t>();
+        const uint16_t matrixCount = stream.ReadScalar<uint16_t>();
         writer.m_bank.matrices.clear();
         writer.m_bank.matrices.reserve(matrixCount);
-        for (uint32_t i = 0; i < matrixCount; ++i)
+        for (uint16_t i = 0; i < matrixCount; ++i)
             writer.m_bank.matrices.emplace_back(ReadMatrix(stream));
 
-        const uint32_t colorCount = stream.ReadScalar<uint32_t>();
+        const uint16_t colorCount = stream.ReadScalar<uint16_t>();
         writer.m_bank.color_transforms.clear();
         writer.m_bank.color_transforms.reserve(colorCount);
-        for (uint32_t i = 0; i < colorCount; ++i)
+        for (uint16_t i = 0; i < colorCount; ++i)
             writer.m_bank.color_transforms.emplace_back(ReadColorTransform(stream));
 
         const uint32_t extraCount = stream.ReadScalar<uint32_t>();

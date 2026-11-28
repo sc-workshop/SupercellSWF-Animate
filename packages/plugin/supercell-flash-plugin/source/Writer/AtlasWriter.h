@@ -32,8 +32,8 @@ namespace sc::Adobe {
             for (const auto& vertex : vertices) {
                 auto& shape_vertex = shape_command.vertices.emplace_back();
 
-                shape_vertex.x = vertex.xy.x;
-                shape_vertex.y = vertex.xy.y;
+                shape_vertex.x = static_cast<float>(vertex.xy.x);
+                shape_vertex.y = static_cast<float>(vertex.xy.y);
                 shape_vertex.u = vertex.uv.u;
                 shape_vertex.v = vertex.uv.v;
             }

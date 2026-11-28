@@ -48,8 +48,8 @@ namespace sc::Adobe {
         std::string lowResolutionSuffix = "_lowres";
         float textureScaleFactor = 1.f;
         Quality textureQuality = Quality::Highest;
-        uint32_t textureMaxWidth = 4096;
-        uint32_t textureMaxHeight = 4096;
+        uint16_t textureMaxWidth = 4096;
+        uint16_t textureMaxHeight = 4096;
 
         bool writeCustomProperties = true;
         bool hasPrecisionMatrices = false;

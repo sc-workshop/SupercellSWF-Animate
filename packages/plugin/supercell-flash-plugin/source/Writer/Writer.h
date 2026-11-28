@@ -132,8 +132,8 @@ namespace sc::Adobe {
             // Packed color transform -> index of its first occurrence.
             std::unordered_map<uint64_t, uint16_t> color_indices;
             // Number of bank entries already inserted (banks are append-only).
-            size_t synced_matrices = 0;
-            size_t synced_colors = 0;
+            uint16_t synced_matrices = 0;
+            uint16_t synced_colors = 0;
         };
 
         /// @brief Brings the lookup index of a bank up to date with its contents.

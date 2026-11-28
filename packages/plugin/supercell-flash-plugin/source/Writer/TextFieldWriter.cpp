@@ -108,7 +108,7 @@ namespace sc::Adobe {
     void SCTextFieldWriter::SetGlowFilter(const GlowFilter& filter) {
         m_object.style.set_outlined(true);
         m_object.outline_color = {filter.color.blue, filter.color.green, filter.color.red, filter.color.alpha};
-        m_object.outline_angle = (float) std::min(filter.strength, 100) / 100;
+        m_object.outline_angle = static_cast<int32_t>(static_cast<float>(std::min(filter.strength, 100)) / 100);
     }
 
     void SCTextFieldWriter::SetDropShadowFilter(const Animate::Publisher::DropShadowFilter& filter) {

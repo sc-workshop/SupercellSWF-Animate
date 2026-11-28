@@ -31,7 +31,7 @@ namespace {
             return true;
         }
 
-        for (size_t i = 0; bank.matrices.size() > i; i++) {
+        for (uint16_t i = 0; bank.matrices.size() > i; i++) {
             if (bank.matrices[i] == matrix) {
                 index = (uint16_t) i;
                 return true;
@@ -50,7 +50,7 @@ namespace {
             return true;
         }
 
-        for (size_t i = 0; bank.color_transforms.size() > i; i++) {
+        for (uint16_t i = 0; bank.color_transforms.size() > i; i++) {
             if (bank.color_transforms[i] == color) {
                 index = (uint16_t) i;
                 return true;
@@ -72,7 +72,7 @@ namespace sc::Adobe {
         SCPlugin& context = SCPlugin::Instance();
 
         m_object.frame_rate = (uint8_t) fps;
-        m_object.frames.resize(frameCount);
+        m_object.frames.resize(static_cast<uint16_t>(frameCount));
         m_frameCount = frameCount;
 
         if (frameCount > 100) {
@@ -153,7 +153,7 @@ namespace sc::Adobe {
 
     void SCMovieclipWriter::SetLabel(const std::u16string& _label) {
         std::string label = FCM::Locale::ToUtf8(_label);
-        m_object.frames[m_position].label = flash::SWFString(label);
+        m_object.frames[static_cast<uint16_t>(m_position)].label = flash::SWFString(label);
     }
 
     void SCMovieclipWriter::AddFrameElement(ResourceReference resource,
@@ -161,8 +161,8 @@ namespace sc::Adobe {
                                             const std::u16string& name,
                                             std::optional<Animate::DOM::Utils::MATRIX2D> matrix,
                                             std::optional<Animate::DOM::Utils::COLOR_MATRIX> color) {
-        uint16_t id = resource.GetId();
-        flash::MovieClipFrame& frame = m_object.frames[m_position];
+        uint16_t id = static_cast<uint16_t>(resource.GetId());
+        flash::MovieClipFrame& frame = m_object.frames[static_cast<uint16_t>(m_position)];
 
         uint8_t blending = (uint8_t) properties.blend_mode;
         if (!properties.visible) {
@@ -170,7 +170,8 @@ namespace sc::Adobe {
         }
 
         // Index of bind element
-        uint16_t instanceIndex = GetInstanceIndex(frame.elements_count, id, blending, FCM::Locale::ToUtf8(name));
+        uint16_t instanceIndex =
+            GetInstanceIndex(static_cast<uint16_t>(frame.elements_count), id, blending, FCM::Locale::ToUtf8(name));
 
         // New frame element
         flash::MovieClipFrameElement& element = m_object.frame_elements.emplace_back();
@@ -298,7 +299,7 @@ namespace sc::Adobe {
                 m_object.frame_elements.clear();
                 m_object.frame_elements.reserve(sourceElements.size());
 
-                size_t elementIndex = 0;
+                uint32_t elementIndex = 0;
                 for (flash::MovieClipFrame& frame : m_object.frames) {
                     uint16_t frameInstancesCount = 0;
 
