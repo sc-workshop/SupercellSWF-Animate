@@ -14,6 +14,7 @@ namespace sc::Adobe {
         virtual ~IProgressBackend() = default;
 
         virtual bool Create(const char* title, ExportProgress* progress) = 0;
+        virtual void PollEvents() = 0;
         virtual void BeginFrame() = 0;
         virtual void EndFrame() = 0;
         virtual bool IsOpen() const = 0;

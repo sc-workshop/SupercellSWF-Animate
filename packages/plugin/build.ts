@@ -108,8 +108,11 @@ function build() {
 	}
 
 	// Execute build
+	const buildTarget = isWindows
+		? `--preset Windows-${isDev ? "Debug" : "Release"}-Build`
+		: `"${buildDirectory}" --config ${activeConfiguration}`;
 	exec(
-		`"${cmakePath}" --build "${buildDirectory}" --config ${activeConfiguration} --target ScAnimatePlugin --parallel`,
+		`"${cmakePath}" --build ${buildTarget} --target ScAnimatePlugin --parallel`,
 	);
 
 	// Copy builded artifacts

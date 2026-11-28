@@ -97,11 +97,10 @@ namespace sc::Adobe::Cache {
             void Read(void* data, size_t size) {
                 const size_t position = m_stream->position();
                 if (m_stream->read(data, size) != size) {
-                    throw wk::Exception(
-                        std::format("truncated symbol cache payload at offset {} size {} of {}",
-                                    position,
-                                    size,
-                                    m_stream->length()));
+                    throw wk::Exception(std::format("truncated symbol cache payload at offset {} size {} of {}",
+                                                    position,
+                                                    size,
+                                                    m_stream->length()));
                 }
             }
 

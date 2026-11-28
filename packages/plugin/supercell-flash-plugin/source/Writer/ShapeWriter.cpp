@@ -7,10 +7,13 @@
 #include "core/hashing/ncrypto/xxhash.h"
 
 #include <CDT.h>
+#include <optional>
+#include <vector>
 
 using namespace Animate::Publisher;
 
 namespace sc::Adobe {
+
     void SCShapeWriter::AddGraphic(const Animate::Publisher::BitmapElement& item) {
         wk::RawImageRef image = m_writer.GetBitmap(item);
 
@@ -18,13 +21,11 @@ namespace sc::Adobe {
     }
 
     void SCShapeWriter::AddFilledElement(const Animate::Publisher::FilledElement& shape) {
-        for (const auto& region : shape.fill) {
-            AddFilledShapeRegion(region, shape.Transformation());
-        }
+        for (size_t i = 0; shape.fill.size() > i; i++)
+            AddFilledShapeRegion(shape.fill[i], shape.Transformation());
 
-        for (const auto& region : shape.stroke) {
-            AddFilledShapeRegion(region, shape.Transformation());
-        }
+        for (size_t i = 0; shape.stroke.size() > i; i++)
+            AddFilledShapeRegion(shape.stroke[i], shape.Transformation());
     }
 
     void SCShapeWriter::AddContourRegion(const Animate::Publisher::FilledElementPath& path,
@@ -35,29 +36,28 @@ namespace sc::Adobe {
 
         std::vector<FilledItemContour> contour;
         if (m_guides) {
-            using namespace wk::AtlasGenerator;
             contour.reserve(9);
 
             // Pretransform vertices
-            Container<VertexF> vertices;
+            std::vector<wk::PointF> guide_points;
+            guide_points.reserve(points.size());
             for (const Point2D& point : points) {
                 // Also need to multiply by rasterization resolotion for guides
-                vertices.emplace_back((matrix.a * point.x + matrix.b * point.y + matrix.tx) *
-                                          SCShapeWriter::RasterizationResolution,
-                                      (matrix.c * point.x + matrix.d * point.y + matrix.ty) *
-                                          SCShapeWriter::RasterizationResolution,
-                                      0,
-                                      0);
+                guide_points.emplace_back((matrix.a * point.x + matrix.b * point.y + matrix.tx) *
+                                              SCShapeWriter::RasterizationResolution,
+                                          (matrix.c * point.x + matrix.d * point.y + matrix.ty) *
+                                              SCShapeWriter::RasterizationResolution);
             }
 
             // Generate 9slice contours
-            Container<Container<wk::AtlasGenerator::VertexF>> regions;
-            Item::Generate9Slice(SlicedItem::RoundScalingGrid(*m_guides), regions, vertices);
+            wk::AtlasGenerator::Container<wk::AtlasGenerator::Container<wk::PointF>> regions;
+            wk::AtlasGenerator::Item::Generate9Slice(SlicedItem::RoundScalingGrid(*m_guides), regions, guide_points);
 
-            for (auto& region : regions) {
+            for (const auto& region : regions) {
                 std::vector<Point2D> contour_points;
-                for (auto& point : region) {
-                    contour_points.emplace_back(point.xy.x, point.xy.y);
+                contour_points.reserve(region.size());
+                for (const wk::PointF& point : region) {
+                    contour_points.emplace_back(point.x, point.y);
                 }
 
                 contour.emplace_back(contour_points);
@@ -160,7 +160,9 @@ namespace sc::Adobe {
 
         wk::RawImageRef sprite;
         VectorMatrix matrix;
-        if (!m_rasterizer.GetImage(sprite, matrix, is_9slice ? SCShapeWriter::RasterizationResolution : 1.0f))
+        const float resolution = is_9slice ? SCShapeWriter::RasterizationResolution : 1.f;
+
+        if (!m_rasterizer.GetImage(sprite, matrix, resolution))
             return;
 
         if (is_9slice) {
@@ -219,36 +221,66 @@ namespace sc::Adobe {
         return true;
     }
 
+    namespace {
+        bool NeedsOpaqueWhiteMaskOverride(const FilledElementRegion& region) {
+            if (region.type != FilledElementRegion::ShapeType::SolidColor)
+                return true;
+
+            const auto& fill = std::get<FilledElementRegion::SolidFill>(region.style);
+            return fill.color.alpha < 255;
+        }
+
+        FilledElementRegion MakeOpaqueWhiteMaskRegion(const FilledElementRegion& region) {
+            FilledElementRegion::SolidFill fill;
+            fill.color = {255, 255, 255, 255};
+            return FilledElementRegion(FilledElementRegion::ShapeType::SolidColor, fill, region.contour, region.holes);
+        }
+    }
+
     void SCShapeWriter::AddFilledShapeRegion(const FilledElementRegion& region,
                                              const Animate::DOM::Utils::MATRIX2D& matrix) {
         if (!IsValidFilledShapeRegion(region))
             return;
 
+        // Animate uses the mask path itself as stencil input. .SC uses the exported sprite.
+        // Gradient/bitmap fills and partial-alpha solids therefore need an opaque white
+        // silhouette instead of their authored colors.
+        std::optional<FilledElementRegion> mask_region;
+        const bool mask_override = m_symbol.isMaskContent && NeedsOpaqueWhiteMaskOverride(region);
+        const FilledElementRegion* region_ptr = &region;
+        if (mask_override) {
+            mask_region.emplace(MakeOpaqueWhiteMaskRegion(region));
+            region_ptr = &*mask_region;
+        }
+        const FilledElementRegion& effective_region = *region_ptr;
+
         const SCConfig& config = SCPlugin::Publisher::ActiveConfig();
 
         bool agressive_rasterize = !m_rasterizer.Empty() && config.aggressiveRasterization;
 
+        // Routing follows the authored region so a gradient/bitmap mask stays in the
+        // raster queue even after its style is replaced by the white silhouette.
         bool should_rasterize = agressive_rasterize || region.type != FilledElementRegion::ShapeType::SolidColor ||
                                 IsComplexShapeRegion(region);
 
-        bool is_contour =
-            !should_rasterize && region.contour.Count() <= 4 && !(region.contour.Count() > 6) && region.holes.empty();
+        bool is_contour = !should_rasterize && effective_region.contour.Count() <= 4 &&
+                          !(effective_region.contour.Count() > 6) && effective_region.holes.empty();
 
-        bool should_triangulate = !should_rasterize && region.contour.Count() > 4;
+        bool should_triangulate = !should_rasterize && effective_region.contour.Count() > 4;
 
         if (should_rasterize)
-            return m_rasterizer.Add(region, matrix);
+            return m_rasterizer.Add(effective_region, matrix);
 
         // Flush all vector elements if any
         FlushRasterizer();
 
         // Any non-solid color fill will be rasterized, so at this moment
         // we have guarantee that fill style is Solid Color
-        const auto& fill = std::get<FilledElementRegion::SolidFill>(region.style);
+        const auto& fill = std::get<FilledElementRegion::SolidFill>(effective_region.style);
         if (is_contour) {
-            AddContourRegion(region.contour, matrix, fill.color);
+            AddContourRegion(effective_region.contour, matrix, fill.color);
         } else if (should_triangulate) {
-            AddTriangulatedRegion(region.contour, region.holes, matrix, fill.color);
+            AddTriangulatedRegion(effective_region.contour, effective_region.holes, matrix, fill.color);
         }
     }
 

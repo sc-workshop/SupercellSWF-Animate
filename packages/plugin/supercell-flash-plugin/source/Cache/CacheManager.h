@@ -73,7 +73,7 @@ namespace sc::Adobe::Cache {
         std::vector<std::shared_ptr<CacheStore>> m_replayStack;
         XflDocumentInfo m_document;
         bool m_documentValid = false;
-        
+
         mutable uint64_t m_imageHits = 0;
         mutable uint64_t m_imageMisses = 0;
         mutable uint64_t m_imageStores = 0;

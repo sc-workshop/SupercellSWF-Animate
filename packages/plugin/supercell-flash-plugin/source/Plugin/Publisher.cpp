@@ -6,6 +6,8 @@
 #include "Progress/ProgressUI.h"
 #include "Writer/Writer.h"
 
+#include <atomic>
+#include <chrono>
 #include <fmt/format.h>
 #include <shared_mutex>
 #include <sstream>
@@ -14,6 +16,22 @@ using namespace Animate::Publisher;
 using namespace sc::Adobe;
 
 namespace {
+    std::atomic<bool> g_publishActive {false};
+
+    struct PublishGuard {
+        bool entered = false;
+
+        PublishGuard() {
+            bool expected = false;
+            entered = g_publishActive.compare_exchange_strong(expected, true);
+        }
+
+        ~PublishGuard() {
+            if (entered)
+                g_publishActive.store(false);
+        }
+    };
+
     std::string DocumentName(const FCM::AutoPtr<Animate::DOM::IFLADocument>& document) {
         SCPlugin& context = SCPlugin::Instance();
         fs::path path;
@@ -21,7 +39,10 @@ namespace {
             FCM::PluginModule::HostGate document_gate(FCM::PluginModule::HostScope::Library);
             path = context.falloc->GetString16(document.m_Ptr, &Animate::DOM::IFLADocument::GetPath);
         }
-        return path.filename().string();
+        // std::filesystem::path::string() uses the process locale on Windows and turns
+        // Cyrillic/CJK characters into '?'. u8string() keeps the authored UTF-8 bytes.
+        const std::u8string utf8 = path.filename().u8string();
+        return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
     }
 }
 
@@ -321,6 +342,20 @@ namespace sc::Adobe {
     void SCPublisher::Publish(const SCConfig& /*config*/) {
         SCPlugin& context = SCPlugin::Instance();
 
+        PublishGuard guard;
+        if (!guard.entered) {
+            context.logger->warn("Publish already running; ignoring duplicate trigger");
+            return;
+        }
+
+        // Record the IPublisher::Publish entry thread before workers start. It is not Animate's
+        // registered background thread, so it is only the host-call serialisation point; no
+        // main-thread authority is claimed here.
+        struct HostThreadGuard {
+            HostThreadGuard() { FCM::PluginModule::Instance().SetHostThread(); }
+            ~HostThreadGuard() { FCM::PluginModule::Instance().ClearHostThread(); }
+        } hostThreadGuard;
+
         context.logger->info("--------------------------- Called Publish -----------------------------");
         auto start = std::chrono::high_resolution_clock::now();
 
@@ -331,8 +366,16 @@ namespace sc::Adobe {
         auto cache = std::make_shared<Cache::CacheManager>(SCPlugin::Publisher::ActiveConfig());
 
         FCM::Result result = FCM_SUCCESS;
+        std::atomic<bool> finished {false};
         context.logger->info("UI successfully inited. Starting publishing...");
-        std::thread worker([&]() { result = StartPublishing(progress, cache); });
+        std::thread worker([&]() {
+            try {
+                result = StartPublishing(progress, cache);
+            } catch (...) {
+                result = FCM_EXPORT_FAILED;
+            }
+            finished.store(true, std::memory_order_release);
+        });
 
         try {
             ProgressUIConfig uiConfig;
@@ -345,6 +388,9 @@ namespace sc::Adobe {
             progress.RequestCancel();
         }
 
+        // Keep draining host-thread reads while workers prepare roots in parallel.
+        while (!finished.load(std::memory_order_acquire))
+            FCM::PluginModule::Instance().PumpHostThreadTasks(std::chrono::milliseconds(10));
         worker.join();
         context.SetProgress(nullptr);
 

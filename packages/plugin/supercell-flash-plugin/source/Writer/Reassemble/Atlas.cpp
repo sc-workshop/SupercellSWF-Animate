@@ -410,8 +410,10 @@ namespace sc::flash {
                              itemCount,
                              context.locale.GetU8String("TID_STATUS_SPRITE_PACK"));
 
-        config.progress = [progress, itemCount](size_t value) { progress->SetCounts(value, itemCount); };
-        config.cancelled = [progress] { return progress->IsCancelled(); };
+        config.progress = [progress, itemCount](size_t value) {
+            Adobe::ThrowIfCancelled(progress);
+            progress->SetCounts(value, itemCount);
+        };
 
         AtlasGenerator::Generator generator(config);
         size_t atlas_count = 0;
@@ -424,8 +426,6 @@ namespace sc::flash {
             }
 
             atlas_count = generator.generate<AtlasInput>(input);
-        } catch (const AtlasGenerator::Cancelled&) {
-            throw Adobe::ExportCancelled();
         } catch (const AtlasGenerator::PackagingException& exception) {
             throw Exception(exception.what());
         }

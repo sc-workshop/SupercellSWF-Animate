@@ -3,12 +3,12 @@
 #include <system_error>
 
 #if defined(_WIN32) || defined(_WINDOWS)
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+    #define WIN32_LEAN_AND_MEAN
+    #include <windows.h>
 #else
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
+    #include <fcntl.h>
+    #include <sys/file.h>
+    #include <unistd.h>
 #endif
 
 namespace sc::Adobe::Cache {
@@ -22,7 +22,9 @@ namespace sc::Adobe::Cache {
     };
 #endif
 
-    CacheLock::CacheLock() : m_impl(std::make_unique<Impl>()) {}
+    CacheLock::CacheLock() :
+        m_impl(std::make_unique<Impl>()) {
+    }
 
     CacheLock::~CacheLock() {
         Unlock();
@@ -32,27 +34,22 @@ namespace sc::Adobe::Cache {
         Unlock();
 
 #if defined(_WIN32) || defined(_WINDOWS)
-        m_impl->handle = CreateFileW(
-            path.wstring().c_str(),
-            GENERIC_READ | GENERIC_WRITE,
-            0,
-            nullptr,
-            OPEN_ALWAYS,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr);
+        m_impl->handle = CreateFileW(path.wstring().c_str(),
+                                     GENERIC_READ | GENERIC_WRITE,
+                                     0,
+                                     nullptr,
+                                     OPEN_ALWAYS,
+                                     FILE_ATTRIBUTE_NORMAL,
+                                     nullptr);
 
         if (m_impl->handle == INVALID_HANDLE_VALUE) {
             return false;
         }
 
-        OVERLAPPED overlapped{};
-        m_locked = LockFileEx(
-                       m_impl->handle,
-                       LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
-                       0,
-                       1,
-                       0,
-                       &overlapped) != FALSE;
+        OVERLAPPED overlapped {};
+        m_locked =
+            LockFileEx(m_impl->handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped) !=
+            FALSE;
         if (!m_locked) {
             CloseHandle(m_impl->handle);
             m_impl->handle = INVALID_HANDLE_VALUE;
@@ -79,7 +76,7 @@ namespace sc::Adobe::Cache {
 
 #if defined(_WIN32) || defined(_WINDOWS)
         if (m_impl->handle != INVALID_HANDLE_VALUE) {
-            OVERLAPPED overlapped{};
+            OVERLAPPED overlapped {};
             UnlockFileEx(m_impl->handle, 0, 1, 0, &overlapped);
             CloseHandle(m_impl->handle);
             m_impl->handle = INVALID_HANDLE_VALUE;

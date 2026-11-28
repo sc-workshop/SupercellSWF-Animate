@@ -69,6 +69,7 @@ set(GN_BASE_RELEASE_ARGS
     skia_use_system_libpng=false
 )
 set(GN_BASE_ARGS
+    skia_use_system_zlib=false
     skia_use_no_webp_encode=true
     skia_use_no_jpeg_encode=true
     skia_use_lua=false

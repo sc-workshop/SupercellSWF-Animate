@@ -57,10 +57,10 @@ namespace sc::Adobe {
 
         Item::Transformation<float> transform(0, sliced_item.Translation());
 
-        Container<Container<VertexF>> regions;
+        Container<Container<Vertex>> regions;
         atlas_item.get_9slice(sliced_item.Guides(), regions, transform);
 
-        for (const Container<VertexF>& region : regions) {
+        for (const Container<Vertex>& region : regions) {
             ProcessVertices(shape, region, atlas_item, sliced_item);
         }
     }
@@ -106,8 +106,10 @@ namespace sc::Adobe {
         size_t itemCount = items.size();
         progress->BeginPhase(ExportPhase::Atlas, itemCount, context.locale.GetU8String("TID_STATUS_SPRITE_PACK"));
 
-        generator_config.progress = [progress, itemCount](size_t value) { progress->SetCounts(value, itemCount); };
-        generator_config.cancelled = [progress] { return progress && progress->IsCancelled(); };
+        generator_config.progress = [progress, itemCount](size_t value) {
+            ThrowIfCancelled(progress);
+            progress->SetCounts(value, itemCount);
+        };
 
         AtlasGenerator::Generator generator(generator_config);
 
@@ -115,8 +117,6 @@ namespace sc::Adobe {
 
         try {
             texture_count = generator.generate(items);
-        } catch (const AtlasGenerator::Cancelled&) {
-            throw ExportCancelled();
         } catch (const AtlasGenerator::PackagingException& exception) {
             // [AtlasGenerator] Reason / symbol name
             // or in case of unknown exception just reason
@@ -208,7 +208,11 @@ namespace sc::Adobe {
             flash::removeUnusedTextures(m_writer.swf);
         }
 
-        auto encode_texture = [&config](flash::SWFTexture& texture, size_t) {
+        progress->BeginPhase(ExportPhase::TextureEncode,
+                             m_writer.swf.textures.size(),
+                             context.locale.GetU8String("TID_PHASE_TEXTURE_ENCODE"));
+
+        auto encode_texture = [&config, progress](flash::SWFTexture& texture, size_t) {
             using flash::SWFTexture;
             wk::Ref<wk::RawImage> atlas;
 
@@ -252,6 +256,8 @@ namespace sc::Adobe {
                     image->proxy_textures.emplace_back(streamingTexture, image->pixel_type());
                 }
             }
+
+            progress->Advance();
         };
 
         wk::parallel::enumerate(m_writer.swf.textures.begin(), m_writer.swf.textures.end(), encode_texture);

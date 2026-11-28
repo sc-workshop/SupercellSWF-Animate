@@ -122,7 +122,6 @@ namespace sc::Adobe {
                 documentsPaths.push_back(path);
             }
         }
-
     }
 
     void SCConfig::ApplyDefaults() {

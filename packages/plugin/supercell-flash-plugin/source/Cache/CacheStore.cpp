@@ -698,10 +698,21 @@ namespace sc::Adobe::Cache {
                             result.name =
                                 cached->name() ? wk::StringConverter::ToUTF16(cached->name()->str()) : std::u16string();
                             result.linkage = cached->linkage() ? cached->linkage()->str() : std::string();
+                            bool requestsValid = true;
+                            Animate::Publisher::LoopingContext::LoopMode ownerLoopMode;
+                            if (!FromCachedLoopMode(cached->loop_mode(), ownerLoopMode)) {
+                                failure = "symbol-playback";
+                                requestsValid = false;
+                            } else {
+                                result.playback = Animate::Publisher::LoopingContext(ownerLoopMode,
+                                                                                     cached->first_frame(),
+                                                                                     cached->last_frame(),
+                                                                                     cached->frame_count());
+                            }
+                            result.isMaskContent = cached->mask_content();
                             result.data.resize(cached->data()->size());
                             std::memcpy(result.data.data(), cached->data()->data(), cached->data()->size());
 
-                            bool requestsValid = true;
                             if (cached->requests()) {
                                 result.requests.reserve(cached->requests()->size());
                                 for (const Gen::CachedRequest* stored : *cached->requests()) {
@@ -711,7 +722,8 @@ namespace sc::Adobe::Cache {
                                     Animate::Publisher::CachedSymbolRequest request;
                                     Animate::Publisher::LoopingContext::LoopMode loopMode;
                                     if (!FromCachedRequestKind(stored->kind(), request.kind) || !stored->key() ||
-                                        stored->key()->size() != request.key.size() ||
+                                        stored->key()->size() != request.key.size() || !stored->call_key() ||
+                                        stored->call_key()->size() != request.callKey.size() ||
                                         !FromCachedLoopMode(stored->loop_mode(), loopMode) ||
                                         !FromCachedModifierKind(stored->modifier_kind(), request.modifier)) {
                                         failure = "symbol-request";
@@ -720,6 +732,10 @@ namespace sc::Adobe::Cache {
                                     }
 
                                     std::copy(stored->key()->begin(), stored->key()->end(), request.key.begin());
+
+                                    std::copy(stored->call_key()->begin(),
+                                              stored->call_key()->end(),
+                                              request.callKey.begin());
 
                                     request.name = stored->name() ? wk::StringConverter::ToUTF16(stored->name()->str())
                                                                   : std::u16string();
@@ -730,6 +746,7 @@ namespace sc::Adobe::Cache {
                                                                                           stored->frame_count());
                                     request.required = stored->required();
                                     request.provisional = stored->provisional();
+                                    request.isMaskContent = stored->mask_content();
                                     result.requests.push_back(std::move(request));
                                 }
                             }
@@ -783,6 +800,7 @@ namespace sc::Adobe::Cache {
             requests.reserve(payload.requests.size());
             for (const Animate::Publisher::CachedSymbolRequest& request : payload.requests) {
                 const std::vector<uint8_t> requestKey(request.key.begin(), request.key.end());
+                const std::vector<uint8_t> callKeyBytes(request.callKey.begin(), request.callKey.end());
                 const std::string requestName = wk::StringConverter::ToUTF8(request.name);
                 requests.push_back(
                     Gen::CreateCachedRequestDirect(builder,
@@ -796,7 +814,9 @@ namespace sc::Adobe::Cache {
                                                    ToCachedLoopMode(request.playback.GetMode()),
                                                    request.playback.GetStartFrame(),
                                                    request.playback.GetEndFrame(),
-                                                   request.playback.GetFrameCount()));
+                                                   request.playback.GetFrameCount(),
+                                                   request.isMaskContent,
+                                                   &callKeyBytes));
             }
 
             const auto symbol =
@@ -808,7 +828,12 @@ namespace sc::Adobe::Cache {
                                               payload.hasContent,
                                               payload.required,
                                               &dataBytes,
-                                              &requests);
+                                              &requests,
+                                              payload.isMaskContent,
+                                              ToCachedLoopMode(payload.playback.GetMode()),
+                                              payload.playback.GetStartFrame(),
+                                              payload.playback.GetEndFrame(),
+                                              payload.playback.GetFrameCount());
             const auto blob = Gen::CreateCachedSymbolBlob(builder, keyOffset, symbol);
             Gen::FinishCachedSymbolBlobBuffer(builder, blob);
 
@@ -909,7 +934,6 @@ namespace sc::Adobe::Cache {
                     props.workers_count = CacheCompressionWorkers;
                     sc::ZstdCompressor compressor(props);
                     compressor.compress(raw, packed);
-                    packed.flush();
                     if (!packed.is_open()) {
                         DisableLocked("cannot write temporary cache.pack");
                         return false;

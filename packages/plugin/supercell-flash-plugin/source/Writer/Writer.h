@@ -10,6 +10,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 
 namespace sc::Adobe {
     using namespace Animate::Publisher;
@@ -30,6 +31,7 @@ namespace sc::Adobe {
 
     public:
         virtual void SetDocument(const std::vector<SymbolContext>& symbols);
+        virtual void SetExportedSymbols(const std::vector<SymbolContext>& symbols) override;
         virtual wk::Ref<SharedMovieclipWriter> AddMovieclip(SymbolContext& symbol);
         virtual wk::Ref<SharedShapeWriter> AddShape(SymbolContext& symbol);
         virtual wk::Ref<SharedTextFieldWriter> AddTextField(SymbolContext& symbol);
@@ -39,6 +41,9 @@ namespace sc::Adobe {
         virtual void Finalize();
 
         virtual Animate::Publisher::ISymbolCacheProvider* SymbolCache() const override;
+
+        /// @brief True only for library roots that own their linkage export name.
+        bool IsExportedSymbol(const SymbolContext& symbol) const;
 
     public:
         static fs::path generateTempName();
@@ -105,6 +110,10 @@ namespace sc::Adobe {
 
         // Total symbols exported in the commit phase
         size_t m_symbols_processed = 0;
+
+        // Only these root contexts may claim an export name. Child graphic instances copy the
+        // library item's linkage, but their baked timelines must stay anonymous.
+        std::unordered_set<SymbolContext> m_exported_symbols;
 
         // Thread that constructed the writer, and therefore owns publishing and the window
         const std::thread::id m_owner_thread = std::this_thread::get_id();

@@ -6,6 +6,8 @@
 #include "core/image/raw_image.h"
 #include "core/math/point.h"
 
+#include <vector>
+
 namespace sc::Adobe {
     using RawShape = Animate::Publisher::FilledElementRegion;
     using VectorRegion = Animate::Publisher::FilledElementRegion;
@@ -33,14 +35,10 @@ namespace sc::Adobe {
         static void RoundBound(SkRect& rect);
         static void CreatePath(const Animate::Publisher::FilledElementPath& path, SkPathBuilder& contour);
 
-    private:
-        /// <summary>
-        /// Draw region in active canvas context
-        /// </summary>
-        /// <param name="region">Region itself</param>
-        /// <param name="offset">Region offset</param>
-        /// <param name="resolution">Draw resolution</param>
-        void DrawRegion(const SkShape& region, wk::PointF offset, float resolution = 1.f);
+        // One coverage domain for the whole shape. Complementary AA edges from adjacent
+        // regions sum to full coverage, so seams never expose the background. Color is
+        // allocated in reverse paint order to keep the topmost style in overlaps.
+        void BlendCoverage(wk::PointF offset, float resolution);
 
         /// <summary>
         /// Create canvas context by given bound
@@ -72,6 +70,5 @@ namespace sc::Adobe {
 
         wk::RawImageRef m_image;
         sk_sp<SkSurface> m_canvas;
-        SkCanvas* m_draw = nullptr;
     };
 }

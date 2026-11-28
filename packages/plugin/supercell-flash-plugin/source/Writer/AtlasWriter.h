@@ -19,9 +19,8 @@ namespace sc::Adobe {
                                 wk::AtlasGenerator::Item::Transformation<int32_t>& transform,
                                 GraphicItem& item);
 
-        template <typename T>
         void ProcessVertices(flash::Shape& shape,
-                             const wk::AtlasGenerator::Container<wk::AtlasGenerator::Vertex_t<T>>& vertices,
+                             const wk::AtlasGenerator::Container<wk::AtlasGenerator::Vertex>& vertices,
                              wk::AtlasGenerator::Item& atlas_item,
                              GraphicItem& item) {
             using namespace wk;

@@ -3,11 +3,13 @@
 #include "Module/Localization.h"
 #include "Module/Module.h"
 #include "Progress/ProgressBackend.h"
+#include "animate/core/common/FCMPluginInterface.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <fmt/format.h>
 #include <string>
@@ -20,28 +22,93 @@ namespace sc::Adobe {
         const ImVec4 MUTED = ImVec4(0.58f, 0.58f, 0.58f, 1.00f);
         const ImVec4 ERROR = ImVec4(0.95f, 0.40f, 0.40f, 1.00f);
 
+        // Built-in ImGui ranges repeat ASCII. Drop it from merged fallback fonts so the
+        // primary font keeps its Latin, Cyrillic and Greek glyphs.
+        ImVector<ImWchar> NonLatinRanges(const ImWchar* ranges) {
+            ImVector<ImWchar> result;
+            for (const ImWchar* range = ranges; range[0] != 0; range += 2) {
+                const ImWchar begin = std::max<ImWchar>(range[0], 0x0250);
+                const ImWchar end = range[1];
+                if (begin <= end) {
+                    result.push_back(begin);
+                    result.push_back(end);
+                }
+            }
+            result.push_back(0);
+            return result;
+        }
+
         void SetupFont() {
             ImGuiIO& io = ImGui::GetIO();
             io.Fonts->Clear();
+            constexpr float FontSize = 18.f;
+
+            ImFontGlyphRangesBuilder primaryBuilder;
+            primaryBuilder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+            primaryBuilder.AddRanges(io.Fonts->GetGlyphRangesCyrillic());
+            primaryBuilder.AddRanges(io.Fonts->GetGlyphRangesGreek());
+            ImVector<ImWchar> primaryRanges;
+            primaryBuilder.BuildRanges(&primaryRanges);
 
 #if defined(_WIN32)
-            const char* candidates[] = {"C:/Windows/Fonts/segoeui.ttf",
-                                        "C:/Windows/Fonts/segoeuib.ttf",
-                                        "C:/Windows/Fonts/arial.ttf"};
+            const char* primaryCandidates[] = {"C:/Windows/Fonts/segoeui.ttf",
+                                               "C:/Windows/Fonts/segoeuib.ttf",
+                                               "C:/Windows/Fonts/arial.ttf"};
+
+            struct FallbackFont {
+                const char* path;
+                const ImWchar* ranges;
+            };
+            const FallbackFont fallbackCandidates[] =
+                {{"C:/Windows/Fonts/msyh.ttc", io.Fonts->GetGlyphRangesChineseFull()},
+                 {"C:/Windows/Fonts/simhei.ttf", io.Fonts->GetGlyphRangesChineseFull()},
+                 {"C:/Windows/Fonts/malgun.ttf", io.Fonts->GetGlyphRangesKorean()},
+                 {"C:/Windows/Fonts/yugothic.ttf", io.Fonts->GetGlyphRangesJapanese()},
+                 {"C:/Windows/Fonts/meiryo.ttc", io.Fonts->GetGlyphRangesJapanese()}};
 #else
-            const char* candidates[] = {"/System/Library/Fonts/SFNS.ttf",
-                                        "/System/Library/Fonts/Helvetica.ttc",
-                                        "/System/Library/Fonts/Arial.ttf"};
+            const char* primaryCandidates[] = {"/System/Library/Fonts/SFNS.ttf",
+                                               "/System/Library/Fonts/Helvetica.ttc",
+                                               "/System/Library/Fonts/Arial.ttf"};
+
+            struct FallbackFont {
+                const char* path;
+                const ImWchar* ranges;
+            };
+            const FallbackFont fallbackCandidates[] =
+                {{"/System/Library/Fonts/PingFang.ttc", io.Fonts->GetGlyphRangesChineseFull()},
+                 {"/System/Library/Fonts/Hiragino Sans GB.ttc", io.Fonts->GetGlyphRangesChineseSimplifiedCommon()},
+                 {"/System/Library/Fonts/AppleSDGothicNeo.ttc", io.Fonts->GetGlyphRangesKorean()},
+                 {"/System/Library/Fonts/Hiragino Sans.ttc", io.Fonts->GetGlyphRangesJapanese()}};
 #endif
 
-            for (const char* path : candidates) {
-                if (fs::exists(path)) {
-                    io.Fonts->AddFontFromFileTTF(path, 18.0f);
-                    return;
-                }
+            bool addedPrimary = false;
+            for (const char* path : primaryCandidates) {
+                if (!fs::exists(path))
+                    continue;
+
+                io.Fonts->AddFontFromFileTTF(path, FontSize, nullptr, primaryRanges.Data);
+                addedPrimary = true;
+                break;
             }
 
-            io.Fonts->AddFontDefault();
+            if (!addedPrimary) {
+                ImFontConfig config;
+                config.SizePixels = FontSize;
+                io.Fonts->AddFontDefault(&config);
+                return;
+            }
+
+            for (const FallbackFont& fallback : fallbackCandidates) {
+                if (!fs::exists(fallback.path))
+                    continue;
+
+                ImFontConfig config;
+                config.MergeMode = true;
+                config.PixelSnapH = true;
+
+                const ImVector<ImWchar> ranges = NonLatinRanges(fallback.ranges);
+                io.Fonts->AddFontFromFileTTF(fallback.path, FontSize, &config, ranges.Data);
+            }
         }
 
         /// @brief Dark, compact palette matching Adobe Animate panels
@@ -100,8 +167,12 @@ namespace sc::Adobe {
                     return "TID_PHASE_EXTRACTING";
                 case ExportPhase::Committing:
                     return "TID_PHASE_COMMITTING";
+                case ExportPhase::TextureDecode:
+                    return "TID_PHASE_TEXTURE_DECODE";
                 case ExportPhase::Atlas:
                     return "TID_PHASE_ATLAS";
+                case ExportPhase::TextureEncode:
+                    return "TID_PHASE_TEXTURE_ENCODE";
                 case ExportPhase::Saving:
                     return "TID_PHASE_SAVING";
                 case ExportPhase::Done:
@@ -223,6 +294,20 @@ namespace sc::Adobe {
         if (!config.progress)
             return false;
 
+        // A previous publish may have unwound before the backend was shut down. Drop any
+        // stale context before creating a fresh one; concurrent publishes are rejected by
+        // SCPublisher::Publish, so an existing context here is never a live dialog.
+        if (ImGui::GetCurrentContext())
+            ImGui::DestroyContext();
+
+        struct ContextGuard {
+            ~ContextGuard() {
+                if (ImGui::GetCurrentContext())
+                    ImGui::DestroyContext();
+            }
+        };
+        ContextGuard contextGuard;
+
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
         io.IniFilename = nullptr;
@@ -234,13 +319,18 @@ namespace sc::Adobe {
         std::string title =
             config.locale ? config.locale->GetU8String("TID_PROGRESS_WINDOW_TITLE") : std::string("Publishing");
         auto backend = CreateProgressBackend();
-        if (!backend || !backend->Create(title.c_str(), config.progress)) {
-            ImGui::DestroyContext();
+        if (!backend || !backend->Create(title.c_str(), config.progress))
             return false;
-        }
 
         bool dismissed = false;
+        auto lastFrame = std::chrono::steady_clock::now();
         while (backend->IsOpen()) {
+            // This modal loop runs on the thread Animate used for IPublisher::Publish. Graphic
+            // playback reads must happen here, so poll messages and drain host tasks without
+            // waiting for a rendered frame; rendering is still capped at ~60 fps.
+            backend->PollEvents();
+            FCM::PluginModule::Instance().PumpHostThreadTasks(std::chrono::milliseconds(1));
+
             ProgressSnapshot snapshot = config.progress->Snapshot();
             if (snapshot.outcome == ExportOutcome::Failure) {
                 if (dismissed)
@@ -248,6 +338,11 @@ namespace sc::Adobe {
             } else if (config.progress->IsFinished()) {
                 break;
             }
+
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastFrame < std::chrono::milliseconds(16))
+                continue;
+            lastFrame = now;
 
             backend->BeginFrame();
             DrawProgress(config, dismissed);
@@ -261,8 +356,6 @@ namespace sc::Adobe {
             }
         }
 
-        backend->Destroy();
-        ImGui::DestroyContext();
         return true;
     }
 }

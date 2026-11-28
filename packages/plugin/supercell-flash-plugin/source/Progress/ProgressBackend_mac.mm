@@ -1,5 +1,4 @@
 #include "ProgressBackend.h"
-
 #include "imgui.h"
 #include "imgui_impl_metal.h"
 #include "imgui_impl_osx.h"
@@ -10,8 +9,8 @@
 #import <QuartzCore/QuartzCore.h>
 
 @interface SCProgressWindowDelegate : NSObject <NSWindowDelegate>
-@property (nonatomic, assign) void* progress;
-@property (nonatomic, assign) void* closeFlag;
+@property(nonatomic, assign) void* progress;
+@property(nonatomic, assign) void* closeFlag;
 @end
 
 @implementation SCProgressWindowDelegate
@@ -29,6 +28,8 @@ namespace sc::Adobe {
     namespace {
         class ProgressBackendMac final : public IProgressBackend {
         public:
+            ~ProgressBackendMac() override { Destroy(); }
+
             bool Create(const char* title, ExportProgress* progress) override {
                 @autoreleasepool {
                     [NSApplication sharedApplication];
@@ -70,15 +71,19 @@ namespace sc::Adobe {
                 }
             }
 
-            void BeginFrame() override {
+            void PollEvents() override {
                 @autoreleasepool {
                     NSEvent* event = nil;
                     while ((event = [NSApp nextEventMatchingMask:NSEventMaskUntilDate
-                                                        inMode:NSDefaultRunLoopMode
-                                                       dequeue:YES]) != nil) {
+                                                          inMode:NSDefaultRunLoopMode
+                                                         dequeue:YES]) != nil) {
                         [NSApp sendEvent:event];
                     }
+                }
+            }
 
+            void BeginFrame() override {
+                @autoreleasepool {
                     ImGui_ImplMetal_NewFrame([_view currentRenderPassDescriptor]);
                     ImGui_ImplOSX_NewFrame(_view);
                     ImGui::NewFrame();

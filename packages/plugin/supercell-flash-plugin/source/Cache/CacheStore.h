@@ -18,9 +18,7 @@
 namespace sc::Adobe::Cache {
     class CacheStore {
     public:
-        CacheStore(const std::string& fileGuid,
-                   const CacheKey& policyKey,
-                   const std::string& build);
+        CacheStore(const std::string& fileGuid, const CacheKey& policyKey, const std::string& build);
         ~CacheStore();
 
         CacheStore(const CacheStore&) = delete;
@@ -69,7 +67,10 @@ namespace sc::Adobe::Cache {
         void DisableLocked(const char* reason);
         void Invalidate(EntryMap::iterator it, const char* reason);
         void InvalidateKey(const CacheKey& key, const BlobEntry& expected, const char* reason);
-        bool ReadBlob(const BlobEntry& entry, uint64_t committedSize, std::vector<uint8_t>& blob, const char*& failure) const;
+        bool ReadBlob(const BlobEntry& entry,
+                      uint64_t committedSize,
+                      std::vector<uint8_t>& blob,
+                      const char*& failure) const;
         bool AppendBlobLocked(const CacheKey& key,
                               const uint8_t* bytes,
                               size_t size,

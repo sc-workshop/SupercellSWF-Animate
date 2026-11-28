@@ -5,9 +5,9 @@
 	"description": "Custom platform plugin for Adobe Animate",
 	"main": "build.ts",
 	"scripts": {
-		"build:dev": "pnpx ts-node scripts/build.ts development",
-		"build:prod": "pnpx ts-node scripts/build.ts production",
-		"package": "pnpx ts-node scripts/package.ts production",
+		"build:dev": "pnpm ts-node scripts/build.ts development",
+		"build:prod": "pnpm ts-node scripts/build.ts production",
+		"package": "pnpm ts-node scripts/package.ts production",
 		"lint": "biome check --fix --unsafe"
 	},
 	"author": "DaniilSV",

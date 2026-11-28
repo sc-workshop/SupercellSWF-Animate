@@ -5,6 +5,9 @@
 #include "core/image/raw_image.h"
 #include "core/math/point.h"
 
+#include <optional>
+#include <vector>
+
 namespace sc::Adobe {
     class SCWriter;
 
@@ -17,7 +20,7 @@ namespace sc::Adobe {
         SCShapeWriter(SCWriter& writer, Animate::Publisher::SymbolContext& symbol) :
             Animate::Publisher::SharedShapeWriter(symbol),
             m_writer(writer),
-            m_rasterizer(writer) {};
+            m_rasterizer(writer) {}
         virtual ~SCShapeWriter() = default;
 
         /// @brief 9Slice shapes resolution value
@@ -50,6 +53,7 @@ namespace sc::Adobe {
     public:
         void AddFilledShapeRegion(const Animate::Publisher::FilledElementRegion& region,
                                   const Animate::DOM::Utils::MATRIX2D& matrix);
+
         bool IsValidFilledShapeRegion(const Animate::Publisher::FilledElementRegion& region);
         bool IsComplexShapeRegion(const Animate::Publisher::FilledElementRegion& region);
 

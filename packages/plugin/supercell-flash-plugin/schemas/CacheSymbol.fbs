@@ -77,6 +77,12 @@ table CachedRequest {
     first_frame:uint32 = 0;
     last_frame:uint32 = 4294967295;
     frame_count:uint32 = 4294967295;
+    // True when the request refers to stencil/mask content. Restored contexts must keep
+    // this bit or cold and warm publishes claim different symbols.
+    mask_content:bool = false;
+    // Call-site identity. `key` remains the payload owner used by TryLoad(); this key keeps
+    // deduped variants from being replayed under the owner's name/looping/mask context.
+    call_key:[ubyte];
 }
 
 table CachedSymbol {
@@ -88,6 +94,15 @@ table CachedSymbol {
     required:bool;
     data:[ubyte];
     requests:[CachedRequest];
+    // Mask-state of the symbol itself, needed by PublishCachedRoots.
+    mask_content:bool = false;
+    // Owner playback identity. Requests carry their own call-site playback; the owner
+    // context must be rebuilt from these fields so a payload key cannot be claimed under
+    // several different request contexts during replay.
+    loop_mode:ubyte = 0;
+    first_frame:uint32 = 0;
+    last_frame:uint32 = 4294967295;
+    frame_count:uint32 = 4294967295;
 }
 
 table CachedSymbolBlob {

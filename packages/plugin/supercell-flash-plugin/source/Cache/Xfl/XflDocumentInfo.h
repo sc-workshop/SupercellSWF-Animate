@@ -3,7 +3,6 @@
 #include "Cache/CacheKey.h"
 
 #include <cstddef>
-#include <filesystem>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -17,29 +16,32 @@ namespace sc::Adobe::Cache {
         std::vector<std::string> dependencies;
     };
 
+    // Maps an authored symbol name to the names it directly depends on.
+    using XflSymbolDependencies = std::unordered_map<std::string, std::vector<std::string>>;
+
     struct XflDocumentInfo {
         std::string fileGuid;
 
-        // Cheap metadata fingerprint of XFL entries. Used only as a fallback for inline
-        // resources with no authored bitmap entry; never for symbol identity.
-        uint64_t hash = 0;
+        // Name-agnostic authoring fingerprint for cache validity. Derived from itemID,
+        // lastModified, linkage and dependency content. Renaming or moving library items
+        // keeps it stable.
+        uint64_t cacheHash = 0;
 
-        std::unordered_map<std::u16string, CacheKey> bitmapKeys;
-        std::unordered_map<std::string, CacheKey> bitmapKeysUtf8;
+        // Canonical UTF-8 bitmap authoring keys. Host u16 names are converted at lookup.
+        std::unordered_map<std::string, CacheKey> bitmapKeys;
 
-        // Authoring metadata from DOMDocument.xml and the persisted dependency sidebar.
+        // Authoring metadata from DOMDocument.xml <Include> entries, symbol XML headers,
+        // and bin/SymDepend.cache.
         std::unordered_map<std::string, XflSymbolInfo> symbols;
 
-        // Linkage class names from symbol XML headers, cached in symbol-meta.index.
+        // Linkage class names read from symbol XML headers on every publish.
         std::unordered_map<std::string, std::string> linkages;
 
         std::unordered_map<std::string, CacheKey> symbolHashes;
         std::unordered_map<std::string, CacheKey> symbolHashesByLinkage;
     };
 
-    class XflDocumentReader {
-    public:
-        static bool TryRead(const std::filesystem::path& documentPath, XflDocumentInfo& result);
-        static std::string LastError();
-    };
+    // Computes per-symbol content keys and the document cache fingerprint after the
+    // FLA and XML reader has populated the authoring metadata above.
+    void FinalizeDocumentHashes(XflDocumentInfo& result, const XflSymbolDependencies& dependencies);
 }

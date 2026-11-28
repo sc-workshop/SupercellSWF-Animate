@@ -79,13 +79,15 @@ namespace sc::Adobe {
                 return true;
             }
 
-            void BeginFrame() override {
+            void PollEvents() override {
                 MSG msg;
                 while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+            }
 
+            void BeginFrame() override {
                 ImGui_ImplDX11_NewFrame();
                 ImGui_ImplWin32_NewFrame();
                 ImGui::NewFrame();

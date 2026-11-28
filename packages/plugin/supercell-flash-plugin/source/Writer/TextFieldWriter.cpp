@@ -31,7 +31,6 @@ namespace sc::Adobe {
                                            FrameElement::AAMode::ANTI_ALIAS_MODE_DEVICE);
 
         m_object.style.set_unknown_flag(textfield.isSelectable);
-        //FixupBounds();
     }
 
     void SCTextFieldWriter::AddParagraph(const TextParagraph& paragraph) {

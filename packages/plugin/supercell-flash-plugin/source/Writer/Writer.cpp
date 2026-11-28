@@ -95,6 +95,18 @@ namespace sc::Adobe {
         progress->SetDetail(context.locale.GetU8String("TID_BAR_LABEL_LIBRARY_ITEMS"));
     }
 
+    void SCWriter::SetExportedSymbols(const std::vector<SymbolContext>& symbols) {
+        m_exported_symbols.clear();
+        for (const SymbolContext& symbol : symbols) {
+            if (!symbol.linkage_name.empty())
+                m_exported_symbols.insert(symbol);
+        }
+    }
+
+    bool SCWriter::IsExportedSymbol(const SymbolContext& symbol) const {
+        return m_exported_symbols.find(symbol) != m_exported_symbols.end();
+    }
+
     void SCWriter::SetCacheDocument(const fs::path& documentPath) {
         if (m_cache) {
             m_cache->SetDocument(documentPath);
@@ -448,7 +460,7 @@ namespace sc::Adobe {
         if (swf.exports.empty())
             throw SCPluginException("TID_SWF_NO_EXPORTS", config.exportToExternalPath.string());
 
-        progress->BeginPhase(ExportPhase::Atlas, 0, context.locale.GetU8String("TID_STATUS_TEXTURE_SAVE"));
+        progress->BeginPhase(ExportPhase::TextureDecode, 0, context.locale.GetU8String("TID_PHASE_TEXTURE_DECODE"));
         ThrowIfCancelled(progress);
 
         if (config.exportToExternal)
@@ -555,8 +567,8 @@ namespace sc::Adobe {
             return it->second;
         }
 
-        Cache::CacheKey cacheKey{};
-        Cache::CacheKey sourceKey{};
+        Cache::CacheKey cacheKey {};
+        Cache::CacheKey sourceKey {};
         const bool hasCacheKey = m_cache && m_cache->GetImageKey(name, cacheKey, sourceKey);
 
         wk::RawImageRef image;
@@ -565,14 +577,22 @@ namespace sc::Adobe {
             return image;
         }
 
-        item.ExportImage(sprite_temp_path);
+        fs::path exported_path = sprite_temp_path;
+        try {
+            item.ExportImage(exported_path);
+        } catch (...) {
+            // A stale shared temp file or a transient host-service failure should not
+            // fail the whole publish. Retry once through a fresh absolute PNG path.
+            exported_path = generateTempName().concat(".png");
+            item.ExportImage(exported_path);
+        }
 
         try {
-            wk::InputFileStream file(sprite_temp_path);
+            wk::InputFileStream file(exported_path);
             wk::stb::load_image(file, image);
         } catch (const std::exception& exception) {
             const std::string bitmapName = FCM::Locale::ToUtf8(name);
-            const std::string bitmapPath = sprite_temp_path.string();
+            const std::string bitmapPath = exported_path.string();
             throw wk::Exception("Failed to load exported bitmap '%s' from '%s': %s",
                                 bitmapName.c_str(),
                                 bitmapPath.c_str(),

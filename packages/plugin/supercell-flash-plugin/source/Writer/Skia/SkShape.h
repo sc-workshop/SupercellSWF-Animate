@@ -10,6 +10,7 @@ namespace sc::Adobe {
 
         SkPath contour;
         std::vector<SkPath> holes;
+        SkPathFillType fillType = SkPathFillType::kWinding;
 
         SkPath& GetPath(const SkMatrix* matrix = nullptr) const;
 

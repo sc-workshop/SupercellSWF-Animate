@@ -107,7 +107,7 @@ namespace sc::Adobe {
                                                  uint16_t id,
                                                  uint8_t blendIndex,
                                                  std::string name) {
-        flash::DisplayObjectInstance::BlendMode blending = (flash::DisplayObjectInstance::BlendMode)(blendIndex);
+        flash::DisplayObjectInstance::BlendMode blending = (flash::DisplayObjectInstance::BlendMode) (blendIndex);
 
         // Corrupt/stale cached payloads can carry a frame element count larger than the vector.
         // Never let a bad count turn into an unchecked vector subscript.
@@ -238,8 +238,7 @@ namespace sc::Adobe {
         }
 
         // Custom properties change the serialized tag, so they must participate in dedup.
-        const uint8_t propertyCount =
-            static_cast<uint8_t>(m_object.custom_properties.size());
+        const uint8_t propertyCount = static_cast<uint8_t>(m_object.custom_properties.size());
         code.update(propertyCount);
         for (const std::any& property : m_object.custom_properties) {
             const bool* value = std::any_cast<bool>(&property);
@@ -329,7 +328,11 @@ namespace sc::Adobe {
         m_object.id = reference.GetId();
         m_object.unknown_flag = m_writer.movieclip_flag;
 
-        if (m_symbol.linkage_name.empty()) {
+        // Child graphic instances copy the library item's linkage, but only the exported root
+        // may claim the export name. Otherwise a baked playback variant can overwrite the real root in the export
+        // table.
+        const bool ownsExportName = !m_symbol.linkage_name.empty() && m_writer.IsExportedSymbol(m_symbol);
+        if (!ownsExportName) {
             if (m_object.childrens.empty() && !required) {
                 return false;
             } else if (!new_symbol) {
@@ -419,53 +422,25 @@ namespace sc::Adobe {
         flash::MatrixBank& bank = m_writer.swf.matrixBanks[m_object.bank_index];
         for (flash::MovieClipFrameElement& element : m_object.frame_elements) {
             if (element.matrix_index != 0xFFFF) {
-                if (element.matrix_index >= matrix_indices.size() ||
-                    element.matrix_index >= m_bank.matrices.size()) {
-                    SCPlugin& context = SCPlugin::Instance();
-                    context.logger->error(
-                        "[Matrix] invalid element index: bank={} indices={} bankMatrices={} localMatrices={} element={} elements={}",
-                        static_cast<uint32_t>(bank_index),
-                        static_cast<uint32_t>(matrix_indices.size()),
-                        static_cast<uint32_t>(bank.matrices.size()),
-                        static_cast<uint32_t>(m_bank.matrices.size()),
-                        static_cast<uint32_t>(element.matrix_index),
-                        static_cast<uint32_t>(m_object.frame_elements.size()));
-                    element.matrix_index = 0xFFFF;
-                } else {
-                    uint16_t& matrix_index = matrix_indices[element.matrix_index];
+                uint16_t& matrix_index = matrix_indices[element.matrix_index];
 
-                    if (matrix_index == 0xFFFF) {
-                        matrix_index = bank.matrices.size();
-                        bank.matrices.push_back(m_bank.matrices[element.matrix_index]);
-                    }
-
-                    element.matrix_index = matrix_index;
+                if (matrix_index == 0xFFFF) {
+                    matrix_index = bank.matrices.size();
+                    bank.matrices.push_back(m_bank.matrices[element.matrix_index]);
                 }
+
+                element.matrix_index = matrix_index;
             }
 
             if (element.colorTransform_index != 0xFFFF) {
-                if (element.colorTransform_index >= color_indices.size() ||
-                    element.colorTransform_index >= m_bank.color_transforms.size()) {
-                    SCPlugin& context = SCPlugin::Instance();
-                    context.logger->error(
-                        "[Matrix] invalid color index: bank={} indices={} bankColors={} localColors={} element={} elements={}",
-                        static_cast<uint32_t>(bank_index),
-                        static_cast<uint32_t>(color_indices.size()),
-                        static_cast<uint32_t>(bank.color_transforms.size()),
-                        static_cast<uint32_t>(m_bank.color_transforms.size()),
-                        static_cast<uint32_t>(element.colorTransform_index),
-                        static_cast<uint32_t>(m_object.frame_elements.size()));
-                    element.colorTransform_index = 0xFFFF;
-                } else {
-                    uint16_t& color_index = color_indices[element.colorTransform_index];
+                uint16_t& color_index = color_indices[element.colorTransform_index];
 
-                    if (color_index == 0xFFFF) {
-                        color_index = bank.color_transforms.size();
-                        bank.color_transforms.push_back(m_bank.color_transforms[element.colorTransform_index]);
-                    }
-
-                    element.colorTransform_index = color_index;
+                if (color_index == 0xFFFF) {
+                    color_index = bank.color_transforms.size();
+                    bank.color_transforms.push_back(m_bank.color_transforms[element.colorTransform_index]);
                 }
+
+                element.colorTransform_index = color_index;
             }
         }
     }

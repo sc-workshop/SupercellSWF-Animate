@@ -1,8 +1,10 @@
 #include "CacheManager.h"
 
+#include "Cache/Xfl/XflDocumentReader.h"
 #include "Module/Config.h"
 #include "Module/Module.h"
 #include "Module/Version.h"
+#include "animate/core/common/FCMPluginInterface.h"
 #include "core/asset_manager/asset_manager.h"
 
 #include <algorithm>
@@ -84,8 +86,11 @@ namespace sc::Adobe::Cache {
                                       const Animate::Publisher::SymbolContext& symbol) {
             CacheKeyBuilder builder;
 
-            // Identity comes from this symbol's XFL XML and its dependency subtree
+            // Identity comes only from the symbol's XFL itemID/lastModified and dependency
+            // subtree. The name is used solely to locate that authored metadata; renaming a
+            // symbol must not change its cache key.
             const std::string name = wk::StringConverter::ToUTF8(symbol.name);
+
             const CacheKey* symbolHash = nullptr;
             if (auto found = document.symbolHashes.find(NormalizeName(name)); found != document.symbolHashes.end()) {
                 symbolHash = &found->second;
@@ -99,10 +104,11 @@ namespace sc::Adobe::Cache {
             if (symbolHash) {
                 builder.update(*symbolHash);
             } else {
-                // Inline resources derive their keys from the owning symbol. Authored symbols
-                // missing from the dependency map still stay stable by name/linkage alone.
+                // Inline resources derive their keys from the owning symbol, not from KeyForSymbol.
+                // A missing authored entry has no GUID/lastModified, so only linkage can identify it;
+                // names are deliberately not mixed into symbol identity.
                 builder.update(std::string("inline"));
-                builder.update(name);
+                builder.update(symbol.linkage_name);
             }
 
             builder.update(symbol.linkage_name);
@@ -111,6 +117,7 @@ namespace sc::Adobe::Cache {
             builder.updateScalar(symbol.looping.GetStartFrame());
             builder.updateScalar(symbol.looping.GetEndFrame());
             builder.updateScalar(symbol.looping.GetFrameCount());
+            builder.updateScalar(symbol.isMaskContent);
             builder.updateScalar(symbol.slicing.IsEnabled());
             if (symbol.slicing.IsEnabled()) {
                 const auto& guides = symbol.slicing.Guides();
@@ -172,10 +179,9 @@ namespace sc::Adobe::Cache {
         }
 
         const std::string fileGuid = document.fileGuid;
-        // The XFL marker file is only a few bytes. The reader's document hash covers the real
-        // DOMDocument.xml and library contents, so it is the only fingerprint that can invalidate
-        // the cache when the animation changes.
-        const uint64_t rawHash = document.hash;
+        // Name-agnostic authoring fingerprint. Renaming or moving library items keeps the
+        // cache warm; changed itemID/lastModified/linkage or dependency content invalidates it.
+        const uint64_t rawHash = document.cacheHash;
         std::shared_ptr<CacheStore> store;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -219,10 +225,10 @@ namespace sc::Adobe::Cache {
 
     bool CacheManager::TryGetCachedDocument(const std::filesystem::path& documentPath, CachedDocument& result) {
         XflDocumentInfo info;
-        if (!XflDocumentReader::TryRead(documentPath, info) || info.fileGuid.empty() || info.hash == 0)
+        if (!XflDocumentReader::TryRead(documentPath, info) || info.fileGuid.empty() || info.cacheHash == 0)
             return false;
 
-        const uint64_t rawHash = info.hash;
+        const uint64_t rawHash = info.cacheHash;
 
         std::shared_ptr<CacheStore> store;
         {
@@ -281,12 +287,12 @@ namespace sc::Adobe::Cache {
             return false;
 
         const std::u16string lookupName = NormalizeName(name);
-        auto it = m_document.bitmapKeys.find(lookupName);
+        auto it = m_document.bitmapKeys.find(FCM::Locale::ToUtf8(lookupName));
         if (it != m_document.bitmapKeys.end()) {
             sourceKey = it->second;
         } else {
             CacheKeyBuilder builder;
-            builder.updateScalar(m_document.hash);
+            builder.updateScalar(m_document.cacheHash);
             builder.update(lookupName);
             sourceKey = builder.finish();
         }

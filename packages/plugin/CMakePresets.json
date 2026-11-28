@@ -2,21 +2,41 @@
     "version": 3,
     "configurePresets": [
         {
-            "name": "Windows-Release",
+            "name": "Windows-Base",
+            "hidden": true,
             "generator": "Visual Studio 17 2022",
             "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-                "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/vcpkg/triplets",
-                "VCPKG_TARGET_TRIPLET": "x64-plugin-md"
+                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
             }
         },
         {
             "name": "Windows-Debug",
-            "generator": "Visual Studio 17 2022",
+            "inherits": "Windows-Base",
+            "binaryDir": "${sourceDir}/build",
             "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
                 "VCPKG_TARGET_TRIPLET": "x64-windows"
             }
+        },
+        {
+            "name": "Windows-Release",
+            "inherits": "Windows-Base",
+            "binaryDir": "${sourceDir}/build-release",
+            "cacheVariables": {
+                "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/vcpkg/triplets",
+                "VCPKG_TARGET_TRIPLET": "x64-plugin-md"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "Windows-Debug-Build",
+            "configurePreset": "Windows-Debug",
+            "configuration": "Debug"
+        },
+        {
+            "name": "Windows-Release-Build",
+            "configurePreset": "Windows-Release",
+            "configuration": "Release"
         }
     ]
 }

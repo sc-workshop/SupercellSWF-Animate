@@ -881,7 +881,9 @@ struct CachedRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_LOOP_MODE = 18,
     VT_FIRST_FRAME = 20,
     VT_LAST_FRAME = 22,
-    VT_FRAME_COUNT = 24
+    VT_FRAME_COUNT = 24,
+    VT_MASK_CONTENT = 26,
+    VT_CALL_KEY = 28
   };
   sc::Adobe::Cache::Gen::RequestKind kind() const {
     return static_cast<sc::Adobe::Cache::Gen::RequestKind>(GetField<int8_t>(VT_KIND, 0));
@@ -916,6 +918,12 @@ struct CachedRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t frame_count() const {
     return GetField<uint32_t>(VT_FRAME_COUNT, 4294967295);
   }
+  bool mask_content() const {
+    return GetField<uint8_t>(VT_MASK_CONTENT, 0) != 0;
+  }
+  const ::flatbuffers::Vector<uint8_t> *call_key() const {
+    return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_CALL_KEY);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -933,6 +941,9 @@ struct CachedRequest FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint32_t>(verifier, VT_FIRST_FRAME, 4) &&
            VerifyField<uint32_t>(verifier, VT_LAST_FRAME, 4) &&
            VerifyField<uint32_t>(verifier, VT_FRAME_COUNT, 4) &&
+           VerifyField<uint8_t>(verifier, VT_MASK_CONTENT, 1) &&
+           VerifyOffset(verifier, VT_CALL_KEY) &&
+           verifier.VerifyVector(call_key()) &&
            verifier.EndTable();
   }
 };
@@ -974,6 +985,12 @@ struct CachedRequestBuilder {
   void add_frame_count(uint32_t frame_count) {
     fbb_.AddElement<uint32_t>(CachedRequest::VT_FRAME_COUNT, frame_count, 4294967295);
   }
+  void add_mask_content(bool mask_content) {
+    fbb_.AddElement<uint8_t>(CachedRequest::VT_MASK_CONTENT, static_cast<uint8_t>(mask_content), 0);
+  }
+  void add_call_key(::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> call_key) {
+    fbb_.AddOffset(CachedRequest::VT_CALL_KEY, call_key);
+  }
   explicit CachedRequestBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -997,8 +1014,11 @@ inline ::flatbuffers::Offset<CachedRequest> CreateCachedRequest(
     uint8_t loop_mode = 0,
     uint32_t first_frame = 0,
     uint32_t last_frame = 4294967295,
-    uint32_t frame_count = 4294967295) {
+    uint32_t frame_count = 4294967295,
+    bool mask_content = false,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> call_key = 0) {
   CachedRequestBuilder builder_(_fbb);
+  builder_.add_call_key(call_key);
   builder_.add_frame_count(frame_count);
   builder_.add_last_frame(last_frame);
   builder_.add_first_frame(first_frame);
@@ -1006,6 +1026,7 @@ inline ::flatbuffers::Offset<CachedRequest> CreateCachedRequest(
   builder_.add_name(name);
   builder_.add_key(key);
   builder_.add_provisional(provisional);
+  builder_.add_mask_content(mask_content);
   builder_.add_loop_mode(loop_mode);
   builder_.add_required(required);
   builder_.add_modifier_kind(modifier_kind);
@@ -1030,10 +1051,13 @@ inline ::flatbuffers::Offset<CachedRequest> CreateCachedRequestDirect(
     uint8_t loop_mode = 0,
     uint32_t first_frame = 0,
     uint32_t last_frame = 4294967295,
-    uint32_t frame_count = 4294967295) {
+    uint32_t frame_count = 4294967295,
+    bool mask_content = false,
+    const std::vector<uint8_t> *call_key = nullptr) {
   auto key__ = key ? _fbb.CreateVector<uint8_t>(*key) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto linkage__ = linkage ? _fbb.CreateString(linkage) : 0;
+  auto call_key__ = call_key ? _fbb.CreateVector<uint8_t>(*call_key) : 0;
   return sc::Adobe::Cache::Gen::CreateCachedRequest(
       _fbb,
       kind,
@@ -1046,7 +1070,9 @@ inline ::flatbuffers::Offset<CachedRequest> CreateCachedRequestDirect(
       loop_mode,
       first_frame,
       last_frame,
-      frame_count);
+      frame_count,
+      mask_content,
+      call_key__);
 }
 
 struct CachedSymbol FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -1060,7 +1086,12 @@ struct CachedSymbol FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_HAS_CONTENT = 12,
     VT_REQUIRED = 14,
     VT_DATA = 16,
-    VT_REQUESTS = 18
+    VT_REQUESTS = 18,
+    VT_MASK_CONTENT = 20,
+    VT_LOOP_MODE = 22,
+    VT_FIRST_FRAME = 24,
+    VT_LAST_FRAME = 26,
+    VT_FRAME_COUNT = 28
   };
   const ::flatbuffers::Vector<uint8_t> *key() const {
     return GetPointer<const ::flatbuffers::Vector<uint8_t> *>(VT_KEY);
@@ -1086,6 +1117,21 @@ struct CachedSymbol FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>> *requests() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>> *>(VT_REQUESTS);
   }
+  bool mask_content() const {
+    return GetField<uint8_t>(VT_MASK_CONTENT, 0) != 0;
+  }
+  uint8_t loop_mode() const {
+    return GetField<uint8_t>(VT_LOOP_MODE, 0);
+  }
+  uint32_t first_frame() const {
+    return GetField<uint32_t>(VT_FIRST_FRAME, 0);
+  }
+  uint32_t last_frame() const {
+    return GetField<uint32_t>(VT_LAST_FRAME, 4294967295);
+  }
+  uint32_t frame_count() const {
+    return GetField<uint32_t>(VT_FRAME_COUNT, 4294967295);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -1103,6 +1149,11 @@ struct CachedSymbol FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_REQUESTS) &&
            verifier.VerifyVector(requests()) &&
            verifier.VerifyVectorOfTables(requests()) &&
+           VerifyField<uint8_t>(verifier, VT_MASK_CONTENT, 1) &&
+           VerifyField<uint8_t>(verifier, VT_LOOP_MODE, 1) &&
+           VerifyField<uint32_t>(verifier, VT_FIRST_FRAME, 4) &&
+           VerifyField<uint32_t>(verifier, VT_LAST_FRAME, 4) &&
+           VerifyField<uint32_t>(verifier, VT_FRAME_COUNT, 4) &&
            verifier.EndTable();
   }
 };
@@ -1135,6 +1186,21 @@ struct CachedSymbolBuilder {
   void add_requests(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>>> requests) {
     fbb_.AddOffset(CachedSymbol::VT_REQUESTS, requests);
   }
+  void add_mask_content(bool mask_content) {
+    fbb_.AddElement<uint8_t>(CachedSymbol::VT_MASK_CONTENT, static_cast<uint8_t>(mask_content), 0);
+  }
+  void add_loop_mode(uint8_t loop_mode) {
+    fbb_.AddElement<uint8_t>(CachedSymbol::VT_LOOP_MODE, loop_mode, 0);
+  }
+  void add_first_frame(uint32_t first_frame) {
+    fbb_.AddElement<uint32_t>(CachedSymbol::VT_FIRST_FRAME, first_frame, 0);
+  }
+  void add_last_frame(uint32_t last_frame) {
+    fbb_.AddElement<uint32_t>(CachedSymbol::VT_LAST_FRAME, last_frame, 4294967295);
+  }
+  void add_frame_count(uint32_t frame_count) {
+    fbb_.AddElement<uint32_t>(CachedSymbol::VT_FRAME_COUNT, frame_count, 4294967295);
+  }
   explicit CachedSymbolBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -1155,13 +1221,23 @@ inline ::flatbuffers::Offset<CachedSymbol> CreateCachedSymbol(
     bool has_content = false,
     bool required = false,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint8_t>> data = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>>> requests = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>>> requests = 0,
+    bool mask_content = false,
+    uint8_t loop_mode = 0,
+    uint32_t first_frame = 0,
+    uint32_t last_frame = 4294967295,
+    uint32_t frame_count = 4294967295) {
   CachedSymbolBuilder builder_(_fbb);
+  builder_.add_frame_count(frame_count);
+  builder_.add_last_frame(last_frame);
+  builder_.add_first_frame(first_frame);
   builder_.add_requests(requests);
   builder_.add_data(data);
   builder_.add_linkage(linkage);
   builder_.add_name(name);
   builder_.add_key(key);
+  builder_.add_loop_mode(loop_mode);
+  builder_.add_mask_content(mask_content);
   builder_.add_required(required);
   builder_.add_has_content(has_content);
   builder_.add_kind(kind);
@@ -1182,7 +1258,12 @@ inline ::flatbuffers::Offset<CachedSymbol> CreateCachedSymbolDirect(
     bool has_content = false,
     bool required = false,
     const std::vector<uint8_t> *data = nullptr,
-    const std::vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>> *requests = nullptr) {
+    const std::vector<::flatbuffers::Offset<sc::Adobe::Cache::Gen::CachedRequest>> *requests = nullptr,
+    bool mask_content = false,
+    uint8_t loop_mode = 0,
+    uint32_t first_frame = 0,
+    uint32_t last_frame = 4294967295,
+    uint32_t frame_count = 4294967295) {
   auto key__ = key ? _fbb.CreateVector<uint8_t>(*key) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto linkage__ = linkage ? _fbb.CreateString(linkage) : 0;
@@ -1197,7 +1278,12 @@ inline ::flatbuffers::Offset<CachedSymbol> CreateCachedSymbolDirect(
       has_content,
       required,
       data__,
-      requests__);
+      requests__,
+      mask_content,
+      loop_mode,
+      first_frame,
+      last_frame,
+      frame_count);
 }
 
 struct CachedSymbolBlob FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
