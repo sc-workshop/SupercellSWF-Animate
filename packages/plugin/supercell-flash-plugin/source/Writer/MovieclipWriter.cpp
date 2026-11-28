@@ -85,10 +85,10 @@ namespace sc::Adobe {
             auto& guides = m_symbol.slicing.Guides();
 
             m_object.scaling_grid = wk::RectF();
-            m_object.scaling_grid->left = guides.topLeft.y;
-            m_object.scaling_grid->top = guides.topLeft.x;
-            m_object.scaling_grid->right = guides.bottomRight.y;
-            m_object.scaling_grid->bottom = guides.bottomRight.x;
+            m_object.scaling_grid->left = guides.topLeft.x;
+            m_object.scaling_grid->top = guides.topLeft.y;
+            m_object.scaling_grid->right = guides.bottomRight.x;
+            m_object.scaling_grid->bottom = guides.bottomRight.y;
         }
     }
 
