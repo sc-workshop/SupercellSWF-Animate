@@ -41,5 +41,6 @@ elseif(APPLE)
         "-framework MetalKit"
         "-framework AppKit"
         "-framework QuartzCore"
+        "-framework GameController"
     )
 endif()

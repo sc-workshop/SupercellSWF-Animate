@@ -1,6 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+	existsSync,
+	mkdirSync,
+	readlinkSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import { getCmakePath } from "../../scripts/tools";
 import {
 	copyDir,
@@ -61,7 +67,6 @@ const [MAJOR, MINOR, MAINTENANCE] = version.split(".");
 const CmakeFlagsList: string[] = [
 	`-DBUILD_SHARED_LIBS=${isDev ? "ON" : "OFF"}`, // Build static lib for Release
 	...(isDev || !isFresh ? [] : ["--fresh"]), // full reconfigure on fresh release builds
-	"-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
 	...(isMac ? ["-G", "Xcode"] : []),
 	...(isWindows
 		? [
@@ -87,8 +92,14 @@ function build() {
 		// Create directory with build artifacts ahead of time
 		mkdirSync(binaryDirectory, { recursive: true });
 
-		// Create link from artifacts folder to extension lib folder
+		// Dev extension must point at the Debug artifacts, never a stale Release copy.
+		rmSync(outputDirectory, { recursive: true, force: true });
 		makeLink(binaryDirectory, outputDirectory);
+		if (resolve(readlinkSync(outputDirectory)) !== resolve(binaryDirectory)) {
+			throw new Error(
+				`Debug plugin link points to "${readlinkSync(outputDirectory)}", expected "${binaryDirectory}"`,
+			);
+		}
 
 		// Create link to resources folder
 		makeLink(

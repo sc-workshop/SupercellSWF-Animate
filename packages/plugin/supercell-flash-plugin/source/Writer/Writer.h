@@ -36,13 +36,13 @@ namespace sc::Adobe {
     public:
         virtual void SetDocument(const std::vector<SymbolContext>& symbols);
         virtual void SetExportedSymbols(const std::vector<SymbolContext>& symbols) override;
-        virtual wk::Ref<SharedMovieclipWriter> AddMovieclip(SymbolContext& symbol);
-        virtual wk::Ref<SharedShapeWriter> AddShape(SymbolContext& symbol);
-        virtual wk::Ref<SharedTextFieldWriter> AddTextField(SymbolContext& symbol);
+        virtual wk::Ref<SharedMovieclipWriter> AddMovieclip(SymbolContext& symbol) override;
+        virtual wk::Ref<SharedShapeWriter> AddShape(SymbolContext& symbol) override;
+        virtual wk::Ref<SharedTextFieldWriter> AddTextField(SymbolContext& symbol) override;
 
-        virtual void AddModifier(ResourceReference ref, MaskedLayerState type);
+        virtual void AddModifier(ResourceReference ref, MaskedLayerState type) override;
 
-        virtual void Finalize();
+        virtual void Finalize() override;
 
         virtual Animate::Publisher::ISymbolCacheProvider* SymbolCache() const override;
 

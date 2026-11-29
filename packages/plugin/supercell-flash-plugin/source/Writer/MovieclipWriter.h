@@ -30,16 +30,16 @@ namespace sc::Adobe {
     public:
         SCMovieclipWriter(SCWriter& writer, Animate::Publisher::SymbolContext& symbol);
         virtual ~SCMovieclipWriter();
-        virtual void Next();
-        virtual void InitializeTimeline(uint32_t fps, uint32_t frameCount);
-        virtual void SetLabel(const std::u16string& label);
+        virtual void Next() override;
+        virtual void InitializeTimeline(uint32_t fps, uint32_t frameCount) override;
+        virtual void SetLabel(const std::u16string& label) override;
         virtual void AddFrameElement(Animate::Publisher::ResourceReference resource,
                                      const Animate::Publisher::DisplayObjectProperties& properties,
                                      const std::u16string& name,
                                      std::optional<Animate::DOM::Utils::MATRIX2D> matrix,
-                                     std::optional<Animate::DOM::Utils::COLOR_MATRIX> color);
+                                     std::optional<Animate::DOM::Utils::COLOR_MATRIX> color) override;
 
-        virtual bool Finalize(Animate::Publisher::ResourceReference reference, bool required, bool new_symbol);
+        virtual bool Finalize(Animate::Publisher::ResourceReference reference, bool required, bool new_symbol) override;
 
         virtual bool HasContent() const override;
 
@@ -47,7 +47,7 @@ namespace sc::Adobe {
                                         bool rebuild_instances = true) override;
 
     protected:
-        virtual std::size_t GenerateHash() const;
+        virtual std::size_t GenerateHash() const override;
 
     private:
         friend class Cache::SymbolCache;

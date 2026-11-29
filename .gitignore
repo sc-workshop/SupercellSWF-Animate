@@ -11,4 +11,5 @@ packages/plugin/supercell-flash-plugin/source/PluginConfiguration.h
 *.sc
 RECOVER_*
 /packages/plugin/build-release
+/packages/plugin/skia
 /docs

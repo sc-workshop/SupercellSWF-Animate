@@ -3,8 +3,6 @@ include(ExternalProject)
 # Skia's static release build embeds libpng, which needs zlib symbols at final link time.
 find_package(ZLIB REQUIRED)
 
-# TODO: Check if this work on MacOS
-
 # Required tools
 find_program(GIT_EXECUTABLE git REQUIRED)
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -171,10 +169,10 @@ if(APPLE)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${SKIA_RELEASE_DIR}
 
         COMMAND lipo -create
-        ${SKIA_DEBUG_ARM64_DIR}/libskia.a
-        ${SKIA_DEBUG_X86_64H_DIR}/libskia.a
-        ${SKIA_DEBUG_X86_64_DIR}/libskia.a
-        -output ${SKIA_DEBUG_DIR}/libskia.a
+        ${SKIA_DEBUG_ARM64_DIR}/libskia.dylib
+        ${SKIA_DEBUG_X86_64H_DIR}/libskia.dylib
+        ${SKIA_DEBUG_X86_64_DIR}/libskia.dylib
+        -output ${SKIA_DEBUG_DIR}/libskia.dylib
 
         COMMAND lipo -create
         ${SKIA_RELEASE_ARM64_DIR}/libskia.a
@@ -182,7 +180,7 @@ if(APPLE)
         ${SKIA_RELEASE_X86_64_DIR}/libskia.a
         -output ${SKIA_RELEASE_DIR}/libskia.a
 
-        COMMAND lipo -info ${SKIA_DEBUG_DIR}/libskia.a
+        COMMAND lipo -info ${SKIA_DEBUG_DIR}/libskia.dylib
         COMMAND lipo -info ${SKIA_RELEASE_DIR}/libskia.a
 
         INSTALL_COMMAND ""

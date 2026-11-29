@@ -61,7 +61,7 @@ namespace sc::Adobe::Cache {
         };
 
         void ComputeSymbolHashes(XflDocumentInfo& result, const XflSymbolDependencies& dependencies) {
-            SymbolHashBuilder builder {result, dependencies};
+            SymbolHashBuilder builder {result, dependencies, {}, {}};
 
             std::vector<std::string> names;
             names.reserve(result.symbols.size());
