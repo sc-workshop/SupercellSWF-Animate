@@ -4,7 +4,6 @@
 #include "Cache/SymbolCache.h"
 #include "Module/SCPluginException.h"
 #include "MovieclipWriter.h"
-#include "Reassemble/Object.hpp"
 #include "ShapeWriter.h"
 #include "TextFieldWriter.h"
 #include "core/exception/exception.h"
@@ -12,6 +11,7 @@
 #include "core/io/file_stream.h"
 #include "core/stb/stb.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -279,6 +279,11 @@ namespace sc::Adobe {
             }
         }
 
+        m_external_export_ids.clear();
+        for (const flash::ExportName& export_name : swf.exports) {
+            m_external_export_ids.emplace(export_name.name.string(), export_name.id);
+        }
+
         m_atlas.texture_offset = swf.textures.size();
         uint16_t idOffset = 0;
         {
@@ -308,6 +313,129 @@ namespace sc::Adobe {
         }
 
         return ++idOffset;
+    }
+
+    void SCWriter::CollectReferences(ReferenceMap& object_references, uint16_t id) {
+        auto add_reference = [&object_references](uint16_t object_id) {
+            if (!object_references.count(object_id)) {
+                object_references[object_id] = 1;
+            } else {
+                object_references[object_id] += 1;
+            }
+        };
+
+        std::function<void(uint16_t)> process_display_object =
+            [this, &add_reference, &process_display_object](uint16_t object_id) {
+                add_reference(object_id);
+
+                flash::DisplayObject& object = swf.GetDisplayObjectByID(object_id);
+                if (object.is_movieclip()) {
+                    for (flash::DisplayObjectInstance instance : ((flash::MovieClip&) object).childrens) {
+                        process_display_object(instance.id);
+                    }
+                }
+            };
+
+        process_display_object(id);
+    }
+
+    void SCWriter::EraseObjectsIf(const ObjectPredicate& condition) {
+        swf.movieclips.erase(std::remove_if(swf.movieclips.begin(), swf.movieclips.end(), condition),
+                             swf.movieclips.end());
+
+        swf.shapes.erase(std::remove_if(swf.shapes.begin(), swf.shapes.end(), condition), swf.shapes.end());
+
+        swf.movieclip_modifiers.erase(std::remove_if(swf.movieclip_modifiers.begin(),
+                                                     swf.movieclip_modifiers.end(),
+                                                     condition),
+                                      swf.movieclip_modifiers.end());
+
+        swf.textfields.erase(std::remove_if(swf.textfields.begin(), swf.textfields.end(), condition),
+                             swf.textfields.end());
+    }
+
+    void SCWriter::RemoveUnused() {
+        ReferenceMap object_references;
+
+        for (const flash::ExportName& export_name : swf.exports)
+            CollectReferences(object_references, export_name.id);
+
+        EraseObjectsIf([&object_references](const flash::DisplayObject& object) {
+            return object_references.count(object.id) == 0;
+        });
+    }
+
+    void SCWriter::RestoreExternalExportIds() {
+        if (m_external_export_ids.empty())
+            return;
+
+        // Rebuilt roots get fresh ids and overwrite existing export names. Map every fresh root
+        // back to the base id it replaced before RemoveUnused() can prune the original objects.
+        std::unordered_map<uint16_t, uint16_t> id_remap;
+        std::unordered_set<uint16_t> stale_object_ids;
+
+        for (flash::ExportName& export_name : swf.exports) {
+            const auto base_export = m_external_export_ids.find(export_name.name.string());
+            if (base_export == m_external_export_ids.end())
+                continue;
+
+            const uint16_t base_id = base_export->second;
+            const uint16_t current_id = export_name.id;
+            if (base_id == 0 || base_id == current_id)
+                continue;
+
+            auto replacement = id_remap.find(current_id);
+            if (replacement != id_remap.end()) {
+                // Several exports can dedupe onto one rebuilt root. They cannot keep distinct
+                // base ids, so keep the first one and point the other aliases at it.
+                const uint16_t kept_id = replacement->second;
+                if (base_id != kept_id) {
+                    id_remap.emplace(base_id, kept_id);
+                    stale_object_ids.insert(base_id);
+                }
+                export_name.id = kept_id;
+                continue;
+            }
+
+            id_remap.emplace(current_id, base_id);
+            stale_object_ids.insert(base_id);
+            export_name.id = base_id;
+        }
+
+        if (id_remap.empty())
+            return;
+
+        auto remap_id = [&id_remap](uint16_t& id) {
+            auto it = id_remap.find(id);
+            if (it != id_remap.end())
+                id = it->second;
+        };
+
+        // Drop the original roots first, otherwise the remapped root would leave duplicate ids.
+        EraseObjectsIf([&stale_object_ids](const flash::DisplayObject& object) {
+            return stale_object_ids.count(object.id) != 0;
+        });
+
+        for (flash::Shape& object : swf.shapes)
+            remap_id(object.id);
+
+        for (flash::TextField& object : swf.textfields)
+            remap_id(object.id);
+
+        for (flash::MovieClipModifier& object : swf.movieclip_modifiers)
+            remap_id(object.id);
+
+        for (flash::MovieClip& object : swf.movieclips) {
+            remap_id(object.id);
+            for (flash::DisplayObjectInstance& instance : object.childrens)
+                remap_id(instance.id);
+        }
+
+        for (uint16_t& shape_id : m_group_shape_ids)
+            remap_id(shape_id);
+
+        for (flash::ExportName& export_name : swf.exports)
+            remap_id(export_name.id);
     }
 
     void SCWriter::SetupTextureSettings() {
@@ -463,8 +591,10 @@ namespace sc::Adobe {
         progress->BeginPhase(ExportPhase::TextureDecode, 0, context.locale.GetU8String("TID_PHASE_TEXTURE_DECODE"));
         ThrowIfCancelled(progress);
 
-        if (config.exportToExternal)
-            flash::remove_unused(swf);
+        if (config.exportToExternal) {
+            RestoreExternalExportIds();
+            RemoveUnused();
+        }
 
         SetupTextureSettings();
         m_atlas.WriteAtlas();
@@ -607,7 +737,8 @@ namespace sc::Adobe {
         return image;
     }
 
-    void SCWriter::AddGraphicGroup(const GraphicGroup& group) {
+    void SCWriter::AddGraphicGroup(const GraphicGroup& group, uint16_t shape_id) {
         m_graphic_groups.push_back(group);
+        m_group_shape_ids.push_back(shape_id);
     }
 }

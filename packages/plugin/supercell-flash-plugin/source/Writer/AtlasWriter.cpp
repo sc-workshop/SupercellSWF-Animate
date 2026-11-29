@@ -74,8 +74,27 @@ namespace sc::Adobe {
         ExportProgress* progress = context.Progress();
 
         std::vector<AtlasGenerator::Item> items;
+        std::unordered_map<uint16_t, flash::Shape*> shapes_by_id;
+        for (flash::Shape& shape : m_writer.swf.shapes)
+            shapes_by_id.emplace(shape.id, &shape);
 
-        for (StaticElementsGroup& group : m_writer.m_graphic_groups) {
+        std::vector<size_t> active_groups;
+        active_groups.reserve(m_writer.m_graphic_groups.size());
+        for (size_t group_index = 0; group_index < m_writer.m_graphic_groups.size(); group_index++) {
+            if (group_index >= m_writer.m_group_shape_ids.size())
+                continue;
+
+            if (!shapes_by_id.count(m_writer.m_group_shape_ids[group_index]))
+                continue;
+
+            active_groups.push_back(group_index);
+        }
+
+        std::vector<size_t> group_item_starts;
+        group_item_starts.reserve(active_groups.size());
+        for (size_t group_index : active_groups) {
+            StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];
+            group_item_starts.push_back(items.size());
             for (size_t i = 0; group.Size() > i; i++) {
                 GraphicItem& item = (GraphicItem&) group[i];
 
@@ -143,16 +162,15 @@ namespace sc::Adobe {
             }
 
             if (exception.index() != SIZE_MAX) {
-                for (size_t group_index = 0, atlas_item_index = 0; m_writer.m_graphic_groups.size() >= group_index;
-                     group_index++) {
+                for (size_t item_index = 0; active_groups.size() > item_index; item_index++) {
+                    const size_t group_index = active_groups[item_index];
                     StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];
+                    const size_t item_start = group_item_starts[item_index];
                     for (size_t group_item_index = 0; group.Size() > group_item_index; group_item_index++) {
-                        if (atlas_item_index == exception.index()) {
-                            symbol_name = m_writer.m_graphic_groups[group_index][group_item_index].Symbol().name;
+                        if (item_start + group_item_index == exception.index()) {
+                            symbol_name = group[group_item_index].Symbol().name;
                             goto FINALIZE_THROW;
-                        };
-
-                        atlas_item_index++;
+                        }
                     }
                 }
             } else {
@@ -175,14 +193,18 @@ namespace sc::Adobe {
             texture.load_from_image(atlas);
         }
 
-        uint16_t command_index = 0;
-        uint16_t shape_index = static_cast<uint16_t>(m_writer.swf.shapes.size() - m_writer.m_graphic_groups.size());
-        for (uint32_t group_index = 0; m_writer.m_graphic_groups.size() > group_index; group_index++, shape_index++) {
-            flash::Shape& shape = m_writer.swf.shapes[shape_index];
+        for (size_t item_index = 0; active_groups.size() > item_index; item_index++) {
+            const size_t group_index = active_groups[item_index];
+            auto shape_it = shapes_by_id.find(m_writer.m_group_shape_ids[group_index]);
+            if (shape_it == shapes_by_id.end())
+                continue;
+
+            flash::Shape& shape = *shape_it->second;
             StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];
+            const size_t item_start = group_item_starts[item_index];
 
             for (uint32_t group_item_index = 0; group.Size() > group_item_index; group_item_index++) {
-                AtlasGenerator::Item& atlas_item = items[command_index];
+                AtlasGenerator::Item& atlas_item = items[item_start + group_item_index];
                 GraphicItem& item = (GraphicItem&) group[group_item_index];
 
                 if (item.IsSprite()) {
@@ -197,8 +219,6 @@ namespace sc::Adobe {
                     FilledItem& filled_item = *(FilledItem*) &item;
                     ProcessFilledItem(shape, atlas_item, filled_item);
                 }
-
-                command_index++;
             }
         }
 

@@ -7,9 +7,13 @@
 #include "flash/flash.h"
 
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace sc::Adobe {
@@ -62,7 +66,7 @@ namespace sc::Adobe {
     public:
         void IncrementSymbolsProcessed();
         wk::RawImageRef GetBitmap(const BitmapElement& item);
-        void AddGraphicGroup(const GraphicGroup& group);
+        void AddGraphicGroup(const GraphicGroup& group, uint16_t shape_id);
 
         /// @brief Selects the document whose cache namespace is used for bitmap lookups.
         void SetCacheDocument(const fs::path& documentPath);
@@ -102,8 +106,11 @@ namespace sc::Adobe {
 
     private:
         // Storage for Atlas Generator guys.
-        // Represents swf shapes and must have the same size as shapes vector
+        // Parallel to m_graphic_groups; records the swf shape each group belongs to.
+        // RemoveUnused() can erase shapes after these groups are captured, so the
+        // group index can no longer be derived from shapes.size().
         std::vector<GraphicGroup> m_graphic_groups;
+        std::vector<uint16_t> m_group_shape_ids;
 
         // Name / Image
         std::unordered_map<std::u16string, wk::RawImageRef> m_cached_images;
@@ -114,6 +121,10 @@ namespace sc::Adobe {
         // Only these root contexts may claim an export name. Child graphic instances copy the
         // library item's linkage, but their baked timelines must stay anonymous.
         std::unordered_set<SymbolContext> m_exported_symbols;
+
+        // Export ids captured from the external base file before new symbols are published.
+        // Rebuilt symbols must reuse these ids instead of getting fresh ids from ResourcePublisher.
+        std::unordered_map<std::string, uint16_t> m_external_export_ids;
 
         // Thread that constructed the writer, and therefore owns publishing and the window
         const std::thread::id m_owner_thread = std::this_thread::get_id();
@@ -136,8 +147,23 @@ namespace sc::Adobe {
             uint16_t synced_colors = 0;
         };
 
+        using ReferenceMap = std::map<uint16_t, uint32_t>;
+        using ObjectPredicate = std::function<bool(const flash::DisplayObject&)>;
+
         /// @brief Brings the lookup index of a bank up to date with its contents.
         void SyncBankLookup(size_t bank_index, const flash::MatrixBank& bank);
+
+        /// @brief Collects every display object reachable from one export id.
+        void CollectReferences(ReferenceMap& object_references, uint16_t id);
+
+        /// @brief Erases display objects rejected by the predicate.
+        void EraseObjectsIf(const ObjectPredicate& condition);
+
+        /// @brief Drops display objects unreachable from current export names.
+        void RemoveUnused();
+
+        /// @brief Restores export ids from the external base file after new roots claim names.
+        void RestoreExternalExportIds();
 
         // Indexed by the position of the bank in flash::SupercellSWF::matrixBanks
         std::vector<BankLookup> m_bank_lookups;

@@ -347,7 +347,7 @@ namespace sc::Adobe {
         flash::Shape& shape = m_writer.swf.shapes.emplace_back();
         shape.id = reference.GetId();
 
-        m_writer.AddGraphicGroup(m_group);
+        m_writer.AddGraphicGroup(m_group, shape.id);
 
         return true;
     }
