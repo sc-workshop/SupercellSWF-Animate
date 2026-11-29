@@ -1,11 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-	copyFileSync,
-	existsSync,
-	mkdirSync,
-	unlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join as joinPath } from "node:path";
 import { basename, join, relative } from "node:path/posix";
 import { cwd } from "node:process";
@@ -25,7 +19,7 @@ import type {
 } from "./manifest/interfaces";
 import { isWindows, log, progress, removeDirs, runCommand } from "./utils";
 
-function build_extension_package(
+function buildExtensionPackage(
 	output_package: string,
 	additional_args: string[] = [],
 ) {
@@ -47,28 +41,27 @@ function build_extension_package(
 	const cwdDir = joinPath(__dirname, "zxp", process.platform);
 	const zxpCmd = joinPath(cwdDir, isWindows ? "ZXPSignCmd.exe" : "ZXPSignCmd");
 	const certPath = join(process.cwd(), "cert.p12");
+	const certPassword = process.env.ZXP_CERT_PASSWORD || cert.password;
 
-	if (existsSync(certPath)) {
-		unlinkSync(certPath);
+	if (!existsSync(certPath)) {
+		execFileSync(
+			zxpCmd,
+			[
+				"-selfSignedCert",
+				cert.countryCode,
+				cert.province,
+				cert.organization,
+				bundleId,
+				certPassword,
+				certPath,
+			],
+			{ cwd: cwdDir, stdio: [0, 1, 2] },
+		);
 	}
 
 	execFileSync(
 		zxpCmd,
-		[
-			"-selfSignedCert",
-			cert.countryCode,
-			cert.province,
-			cert.organization,
-			bundleId,
-			cert.password,
-			certPath,
-		],
-		{ cwd: cwdDir, stdio: [0, 1, 2] },
-	);
-
-	execFileSync(
-		zxpCmd,
-		["-sign", extensionDistFolder, output_package, certPath, cert.password],
+		["-sign", extensionDistFolder, output_package, certPath, certPassword],
 		{ cwd: cwdDir, stdio: [0, 1, 2] },
 	);
 
@@ -160,7 +153,7 @@ function createBaseExtension(name: string, extension: BaseExtension) {
 			.join("-");
 
 		const extensionPackagePath = join(packageDistFolder, `${package_name}.zxp`);
-		build_extension_package(extensionPackagePath, [
+		buildExtensionPackage(extensionPackagePath, [
 			`--cpuf=${variant.featureSet}`,
 		]);
 

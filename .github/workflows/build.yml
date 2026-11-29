@@ -42,6 +42,10 @@ jobs:
     needs: check
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-2022
+    environment: build
+    env:
+      ZXP_CERT: ${{ secrets.ZXP_CERT }}
+      ZXP_CERT_PASSWORD: ${{ secrets.ZXP_CERT_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,6 +71,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Download signing certificate
+        if: env.ZXP_CERT != ''
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("cert.p12", [Convert]::FromBase64String($env:ZXP_CERT))
+
       - name: Build and sign installer packages
         run: pnpm package
 
@@ -88,13 +98,22 @@ jobs:
           path: ${{ env.PACKAGE_ZIP }}
           if-no-files-found: error
 
+      - name: Remove signing certificate
+        if: always() && env.ZXP_CERT != ''
+        shell: pwsh
+        run: if (Test-Path cert.p12) { Remove-Item cert.p12 -Force }
+
   package-macos:
     needs: check
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-15-intel
+    environment: build
     defaults:
       run:
         shell: bash
+    env:
+      ZXP_CERT: ${{ secrets.ZXP_CERT }}
+      ZXP_CERT_PASSWORD: ${{ secrets.ZXP_CERT_PASSWORD }}
 
     steps:
       - name: Checkout
@@ -122,8 +141,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Ensure ZXP signer is executable
-        run: chmod +x scripts/zxp/darwin/ZXPSignCmd
+      - name: Download signing certificate
+        if: env.ZXP_CERT != ''
+        run: |
+          printf '%s' "$ZXP_CERT" | base64 --decode > cert.p12
+          chmod 600 cert.p12
 
       - name: Build and sign installer packages
         run: pnpm package
@@ -144,6 +166,10 @@ jobs:
           name: ${{ env.PACKAGE_ZIP_NAME }}
           path: ${{ env.PACKAGE_ZIP }}
           if-no-files-found: error
+
+      - name: Remove signing certificate
+        if: always() && env.ZXP_CERT != ''
+        run: rm -f cert.p12
 
   package:
     needs: [package-windows, package-macos]
