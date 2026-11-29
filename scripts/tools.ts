@@ -1,5 +1,5 @@
 import which from "which";
-import { exec, isMac, progress } from "./utils";
+import { isMac, progress, runCommand } from "./utils";
 
 export function findTool(name: string): string | undefined {
 	const result = which.sync(name, { nothrow: true, all: false });
@@ -10,9 +10,10 @@ export function getBrewPath(): string {
 	const brew = findTool("brew");
 	if (brew === undefined) {
 		progress("Trying to install brew manually...");
-		exec(
-			'/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"',
-		);
+		runCommand("/bin/bash", [
+			"-c",
+			"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)",
+		]);
 		return getBrewPath();
 	}
 
@@ -23,7 +24,7 @@ export function fetchBrewPackage(name: string) {
 	const brew = getBrewPath();
 
 	progress(`Fetching ${name} using homebrew...`);
-	exec(`${brew} install ${name}`);
+	runCommand(brew, ["install", name]);
 }
 
 export function getCmakePath() {

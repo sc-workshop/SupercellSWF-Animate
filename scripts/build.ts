@@ -1,4 +1,4 @@
-import { build_extension } from "./build/extension";
+import { buildExtension } from "./build/extension";
 import { deploy } from "./deploy";
 import { config, generateCSXS } from "./manifest";
 import { isDev, progress } from "./utils";
@@ -33,7 +33,7 @@ for (const extensionName of Object.keys(config.extensions)) {
 	switch (extension.type) {
 		case "native":
 		case "extension":
-			build_extension(extensionName, extension, flags);
+			buildExtension(extensionName, extension, flags);
 			break;
 		default:
 			break;

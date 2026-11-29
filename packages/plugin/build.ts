@@ -1,7 +1,6 @@
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import which from "which";
 import { getCmakePath } from "../../scripts/tools";
 import {
 	copyDir,
@@ -10,7 +9,9 @@ import {
 	log,
 	makeLink,
 	progress,
+	removeFiles,
 } from "../../scripts/utils";
+import { normalizeCpuFeature } from "./cpu-features";
 import { version } from "./package.json";
 
 if (!isWindows && !isMac) {
@@ -24,10 +25,10 @@ mkdirSync(outputPath, { recursive: true });
 
 const isFresh = args.indexOf("--fresh") != -1;
 
-let cpuFeature = "SSE2";
+let cpuFeature = normalizeCpuFeature();
 for (const arg of args) {
-	if (arg.startsWith("--cpuf")) {
-		cpuFeature = arg.split("=")[1];
+	if (arg.startsWith("--cpuf=")) {
+		cpuFeature = normalizeCpuFeature(arg.split("=")[1]);
 		break;
 	}
 }
@@ -57,38 +58,30 @@ const binaryDirectory = join(
 
 const [MAJOR, MINOR, MAINTENANCE] = version.split(".");
 
-const MacOSFlags = ["-G Xcode"];
-
-const WindowsFlags = [
-	`-DVCPKG_FEATURE_FLAGS="${[cpuFeature == "avx2" ? "simd" : undefined].filter((value) => value !== undefined).join(";")}"`,
-	`--preset Windows-${isDev ? "Debug" : "Release"}`,
-	`-DWK_PREFERRED_CPU_FEATURES=${cpuFeature}`,
-];
-
-const CmakeFlagsList = [
+const CmakeFlagsList: string[] = [
 	`-DBUILD_SHARED_LIBS=${isDev ? "ON" : "OFF"}`, // Build static lib for Release
-	`${isDev || !isFresh ? "" : "--fresh"}`, // build from fresh for each release build just to make sure that everything will be ok
-	`-DCMAKE_POLICY_VERSION_MINIMUM=3.5`,
-	isMac ? MacOSFlags : undefined,
-	isWindows ? WindowsFlags : undefined,
+	...(isDev || !isFresh ? [] : ["--fresh"]), // full reconfigure on fresh release builds
+	"-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+	...(isMac ? ["-G", "Xcode"] : []),
+	...(isWindows
+		? [
+				`-DVCPKG_FEATURE_FLAGS=${cpuFeature === "AVX2" ? "simd" : ""}`,
+				`--preset=Windows-${isDev ? "Debug" : "Release"}`,
+				`-DWK_PREFERRED_CPU_FEATURES=${cpuFeature}`,
+			]
+		: []),
 ];
 
-const CmakeFlags = CmakeFlagsList.flat()
-	.filter((value) => {
-		return value !== undefined;
-	})
-	.join(" ");
-
-function exec(command: string) {
-	execSync(command, { stdio: [0, 1, 2], cwd: __dirname });
+function exec(file: string, commandArgs: string[]) {
+	execFileSync(file, commandArgs, { stdio: [0, 1, 2], cwd: __dirname });
 }
 
 function build() {
 	const cmakePath = getCmakePath();
 
 	// Configure project
-	log(`Running cmake with flags: ${CmakeFlags}`);
-	exec(`"${cmakePath}" -S "${__dirname}" -B "${buildDirectory}" ${CmakeFlags}`);
+	log(`Running cmake with flags: ${CmakeFlagsList.join(" ")}`);
+	exec(cmakePath, ["-S", __dirname, "-B", buildDirectory, ...CmakeFlagsList]);
 
 	if (isDev) {
 		// Create directory with build artifacts ahead of time
@@ -99,8 +92,8 @@ function build() {
 
 		// Create link to resources folder
 		makeLink(
-			join(__dirname, "resources"),
-			join(buildDirectory, binaryDirName, "resources"),
+			join(__dirname, assetsFolder),
+			join(buildDirectory, binaryDirName, assetsFolder),
 		);
 
 		progress("Now you can compile Binaries from IDE");
@@ -108,12 +101,10 @@ function build() {
 	}
 
 	// Execute build
-	const buildTarget = isWindows
-		? `--preset Windows-${isDev ? "Debug" : "Release"}-Build`
-		: `"${buildDirectory}" --config ${activeConfiguration}`;
-	exec(
-		`"${cmakePath}" --build ${buildTarget} --target ScAnimatePlugin --parallel`,
-	);
+	const buildArgs = isWindows
+		? ["--build", "--preset", `Windows-${isDev ? "Debug" : "Release"}-Build`]
+		: ["--build", buildDirectory, "--config", activeConfiguration];
+	exec(cmakePath, [...buildArgs, "--target", "ScAnimatePlugin", "--parallel"]);
 
 	// Copy builded artifacts
 	copyDir(binaryDirectory, outputDirectory);
@@ -140,18 +131,20 @@ const config =
 	"}";
 
 writeFileSync(
-	"supercell-flash-plugin/source/PluginConfiguration.h",
+	join(__dirname, "supercell-flash-plugin/source/PluginConfiguration.h"),
 	config,
 	"utf-8",
 );
 
+// Always refresh resources: the old `existsSync` guard kept deleted assets alive.
 const dstResourceFolder = join(libPath, assetsFolder);
-if (!existsSync(dstResourceFolder)) {
-	if (isDev) {
-		makeLink(join(__dirname, assetsFolder), dstResourceFolder);
-	} else {
-		copyDir(assetsFolder, dstResourceFolder);
-	}
+if (existsSync(dstResourceFolder)) {
+	removeFiles([dstResourceFolder]);
+}
+if (isDev) {
+	makeLink(join(__dirname, assetsFolder), dstResourceFolder);
+} else {
+	copyDir(join(__dirname, assetsFolder), dstResourceFolder);
 }
 
 build();

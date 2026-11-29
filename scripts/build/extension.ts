@@ -1,11 +1,16 @@
-import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { extensionDistFolder } from "../manifest";
 import type { BaseExtension } from "../manifest/interfaces";
-import { isDev, processExecError, processPath, removeFiles } from "../utils";
+import {
+	isDev,
+	processExecError,
+	processPath,
+	removeFiles,
+	runCommand,
+} from "../utils";
 
-export function build_extension(
+export function buildExtension(
 	name: string,
 	extension: BaseExtension,
 	flags: string[],
@@ -18,10 +23,11 @@ export function build_extension(
 	const script = isDev ? "dev" : "prod";
 
 	try {
-		execSync(`pnpm build:${script} "${outputFolder}" ${flags.join(" ")}`, {
-			stdio: [0, 1, 2],
-			cwd: resolve(processPath, extension.root),
-		});
+		runCommand(
+			"pnpm",
+			[`build:${script}`, outputFolder, ...flags],
+			resolve(processPath, extension.root),
+		);
 	} catch (err) {
 		throw processExecError(err as any);
 	}

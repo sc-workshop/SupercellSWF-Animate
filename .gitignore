@@ -3,7 +3,7 @@
 .vscode
 /node_modules
 
-packages/plugin/include/PluginConfiguration.h
+packages/plugin/supercell-flash-plugin/source/PluginConfiguration.h
 
 *.p12
 *.zxp

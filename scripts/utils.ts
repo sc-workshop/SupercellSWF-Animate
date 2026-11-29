@@ -93,6 +93,22 @@ export function copyDir(src: string, dst: string) {
 	}
 }
 
+export function runCommand(
+	command: string,
+	args: string[],
+	cwd?: string,
+): void {
+	const quote = (arg: string) =>
+		isWindows
+			? `"${arg.replace(/"/g, '\\"')}"`
+			: `'${arg.replace(/'/g, "'\\''")}'`;
+
+	execSync([command, ...args.map(quote)].join(" "), {
+		stdio: [0, 1, 2],
+		cwd,
+	});
+}
+
 export function processExecError(err: any): Error {
 	let errorMessage = "Failed to exec process";
 	if (err.status) {
@@ -122,7 +138,10 @@ export function extensionsFolder() {
 	if (isWindows) {
 		folder = `${userInfo().homedir}\\AppData\\Roaming\\Adobe\\CEP\\extensions`;
 	} else if (isMac) {
-		folder = join(homedir(), "Library/Application Support/Adobe/CEP/extensions");
+		folder = join(
+			homedir(),
+			"Library/Application Support/Adobe/CEP/extensions",
+		);
 	} else {
 		throw new Error("Unsupported platform");
 	}
@@ -137,19 +156,9 @@ export function makeLink(src: string, dst: string) {
 		warn(`makeLink: ${dst} already exists`);
 		return;
 	}
-	
+
 	symlinkSync(src, dst, "dir");
 }
-
-/**
- * Executes command from project root
- * @param command 
- */
-export function exec(command: string) {
-	execSync(command, { stdio: [0, 1, 2], cwd: join(__dirname, "../") });
-}
-
-export function getPreferencesFolder() { }
 
 export function createDistMark(path: string) {
 	const dest = join(path, ".dist");
@@ -157,5 +166,8 @@ export function createDistMark(path: string) {
 }
 
 export function isExtension(extension: Extension): extension is BaseExtension {
-	return extension.type !== undefined && (extension.type == "extension" || extension.type == "native");
+	return (
+		extension.type !== undefined &&
+		(extension.type == "extension" || extension.type == "native")
+	);
 }

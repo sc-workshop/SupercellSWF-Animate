@@ -1,0 +1,157 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  check:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+  package-windows:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Point CMake at the runner vcpkg
+        shell: pwsh
+        run: |
+          $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
+          if ([string]::IsNullOrWhiteSpace($vcpkgRoot)) { $vcpkgRoot = $env:VCPKG_ROOT }
+          "VCPKG_ROOT=$vcpkgRoot" >> $env:GITHUB_ENV
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and sign installer packages
+        run: pnpm package
+
+      - name: Archive installer package
+        shell: pwsh
+        run: |
+          $version = node -p "require('./package.json').version"
+          $zipName = "SupercellSWF-Animate-$version-windows.zip"
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          $zip = Join-Path "bin" $zipName
+          Compress-Archive -Path "dist/package/*" -DestinationPath $zip
+          "PACKAGE_ZIP=$zip" >> $env:GITHUB_ENV
+          "PACKAGE_ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+
+      - name: Upload installer package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_ZIP_NAME }}
+          path: ${{ env.PACKAGE_ZIP }}
+          if-no-files-found: error
+
+  package-macos:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Verify Xcode
+        run: |
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Install CMake
+        run: brew install cmake
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ensure ZXP signer is executable
+        run: chmod +x scripts/zxp/darwin/ZXPSignCmd
+
+      - name: Build and sign installer packages
+        run: pnpm package
+
+      - name: Archive installer package
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          zip_name="SupercellSWF-Animate-$version-macos.zip"
+          mkdir -p "$GITHUB_WORKSPACE/bin"
+          cd dist/package
+          zip -rq "$GITHUB_WORKSPACE/bin/$zip_name" . -x '*.DS_Store'
+          echo "PACKAGE_ZIP=$GITHUB_WORKSPACE/bin/$zip_name" >> "$GITHUB_ENV"
+          echo "PACKAGE_ZIP_NAME=$zip_name" >> "$GITHUB_ENV"
+
+      - name: Upload installer package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE_ZIP_NAME }}
+          path: ${{ env.PACKAGE_ZIP }}
+          if-no-files-found: error
+
+  package:
+    needs: [package-windows, package-macos]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Packaging complete
+        run: echo "Windows and macOS packages are ready."

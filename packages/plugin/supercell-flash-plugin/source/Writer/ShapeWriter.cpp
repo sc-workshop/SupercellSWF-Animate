@@ -51,7 +51,7 @@ namespace sc::Adobe {
 
             // Generate 9slice contours
             wk::AtlasGenerator::Container<wk::AtlasGenerator::Container<wk::PointF>> regions;
-            wk::AtlasGenerator::Item::Generate9Slice(SlicedItem::RoundScalingGrid(*m_guides), regions, guide_points);
+            wk::AtlasGenerator::Item::generate_9slice(SlicedItem::RoundScalingGrid(*m_guides), regions, guide_points);
 
             for (const auto& region : regions) {
                 std::vector<Point2D> contour_points;

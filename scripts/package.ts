@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
 	existsSync,
@@ -6,6 +6,7 @@ import {
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
+import { join as joinPath } from "node:path";
 import { basename, join, relative } from "node:path/posix";
 import { cwd } from "node:process";
 import { version } from "../package.json";
@@ -22,11 +23,11 @@ import type {
 	Extension,
 	NativeExtension,
 } from "./manifest/interfaces";
-import { isWindows, log, progress, removeDirs } from "./utils";
+import { isWindows, log, progress, removeDirs, runCommand } from "./utils";
 
 function build_extension_package(
 	output_package: string,
-	additional_args: string = "",
+	additional_args: string[] = [],
 ) {
 	const rebuild_package =
 		process.argv.indexOf("--raw-package") == -1 ||
@@ -40,24 +41,34 @@ function build_extension_package(
 
 	if (rebuild_package) {
 		log(`Building production build for package...`);
-		execSync(`pnpm run build:prod ${additional_args}`, { stdio: [0, 1, 2] });
+		runCommand("pnpm", ["run", "build:prod", ...additional_args]);
 	}
 
-	const zxpCmd = isWindows ? `ZXPSignCmd.exe` : `./ZXPSignCmd`;
-	const cwdDir = join(__dirname, "zxp", process.platform);
+	const cwdDir = joinPath(__dirname, "zxp", process.platform);
+	const zxpCmd = joinPath(cwdDir, isWindows ? "ZXPSignCmd.exe" : "ZXPSignCmd");
 	const certPath = join(process.cwd(), "cert.p12");
 
 	if (existsSync(certPath)) {
 		unlinkSync(certPath);
 	}
 
-	execSync(
-		`${zxpCmd} -selfSignedCert "${cert.countryCode}" "${cert.province}" "${cert.organization}" "${bundleId}" "${cert.password}" "${certPath}"`,
+	execFileSync(
+		zxpCmd,
+		[
+			"-selfSignedCert",
+			cert.countryCode,
+			cert.province,
+			cert.organization,
+			bundleId,
+			cert.password,
+			certPath,
+		],
 		{ cwd: cwdDir, stdio: [0, 1, 2] },
 	);
 
-	execSync(
-		`${zxpCmd} -sign "${extensionDistFolder}" "${output_package}" "${certPath}" "${cert.password}"`,
+	execFileSync(
+		zxpCmd,
+		["-sign", extensionDistFolder, output_package, certPath, cert.password],
 		{ cwd: cwdDir, stdio: [0, 1, 2] },
 	);
 
@@ -72,10 +83,11 @@ if (existsSync(packageFolder)) {
 }
 
 // Copying installer runtime
-execSync(`pnpm build ${packageFolder}`, {
-	stdio: [0, 1, 2],
-	cwd: join(cwd(), "packages", "installer"),
-});
+runCommand(
+	"pnpm",
+	["build", packageFolder],
+	join(cwd(), "packages", "installer"),
+);
 
 const packageDistFolder = join(packageFolder, "packages");
 const packageCommandsFolder = join(packageDistFolder, "commands");
@@ -124,7 +136,7 @@ function createCommand(name: string, extension: CommandExtension) {
 	});
 }
 
-function create_base_extension(name: string, extension: BaseExtension) {
+function createBaseExtension(name: string, extension: BaseExtension) {
 	const useFeatureSets =
 		extension.type == "native" && (extension as NativeExtension).useFeatureSets;
 	const targetVariants =
@@ -148,10 +160,9 @@ function create_base_extension(name: string, extension: BaseExtension) {
 			.join("-");
 
 		const extensionPackagePath = join(packageDistFolder, `${package_name}.zxp`);
-		build_extension_package(
-			extensionPackagePath,
+		build_extension_package(extensionPackagePath, [
 			`--cpuf=${variant.featureSet}`,
-		);
+		]);
 
 		const extensionManifest: any = {
 			type: "extension",
@@ -169,10 +180,10 @@ function create_base_extension(name: string, extension: BaseExtension) {
 	}
 }
 
-function create_extension(name: string, extension: Extension) {
+function createExtension(name: string, extension: Extension) {
 	switch (extension.type) {
 		case "native": {
-			create_base_extension(name, extension);
+			createBaseExtension(name, extension);
 			break;
 		}
 		case "command": {
@@ -188,7 +199,7 @@ const scripInstallName = config.organization_name
 
 for (const extensionName of Object.keys(config.extensions)) {
 	const extension = config.extensions[extensionName];
-	create_extension(extensionName, extension);
+	createExtension(extensionName, extension);
 }
 
 writeFileSync(

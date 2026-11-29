@@ -6,10 +6,11 @@ import webpack from "webpack";
 
 const SRC_PATH = path.join(__dirname, "src");
 
-const node_env =
-	process.env.NODE_ENV == "development" ? "development" : "production";
 const current_env =
-	process.env.NODE_ENV === undefined ? "production" : node_env;
+	process.env.NODE_ENV === "development" ||
+	process.argv.includes("--mode=development")
+		? "development"
+		: "production";
 
 import crypto from "node:crypto";
 
@@ -37,7 +38,8 @@ const config: webpack.Configuration = {
 		extensions: [".tsx", ".ts", ".js"],
 		plugins: [new TsconfigPathsPlugin({})],
 	},
-	devtool: "source-map",
+	// CEP's embedded CEF is old; keep prod unminified, but never ship source maps.
+	devtool: current_env === "production" ? false : "source-map",
 	performance: {
 		hints: false,
 	},

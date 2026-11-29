@@ -93,6 +93,7 @@ export default function renderComponents(
 
 				return (
 					<AnimatedItem
+						// biome-ignore lint/suspicious/noArrayIndexKey: component list is stable per render and has no stable id
 						key={index}
 						content={content}
 						visible={visible}

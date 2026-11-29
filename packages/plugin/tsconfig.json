@@ -1,6 +1,7 @@
 {
 	"compileOnSave": true,
 	"compilerOptions": {
+		"ignoreDeprecations": "6.0",
 		"target": "ES2022",
 		"module": "CommonJS",
 		"moduleResolution": "node",
@@ -16,7 +17,11 @@
 		"forceConsistentCasingInFileNames": true,
 		"skipLibCheck": true,
 		"resolveJsonModule": true,
-		"typeRoots": ["node_modules/@types"]
+		"typeRoots": [
+			"node_modules/@types"
+		]
 	},
-	"include": ["./**/*.ts"]
+	"include": [
+		"./**/*.ts"
+	]
 }

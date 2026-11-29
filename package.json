@@ -8,7 +8,9 @@
 		"build:dev": "pnpm ts-node scripts/build.ts development",
 		"build:prod": "pnpm ts-node scripts/build.ts production",
 		"package": "pnpm ts-node scripts/package.ts production",
-		"lint": "biome check --fix --unsafe"
+		"lint": "biome check --fix --unsafe",
+		"lint:check": "biome lint .",
+		"typecheck": "tsc --noEmit -p tsconfig.check.json && tsc --noEmit -p packages/plugin/tsconfig.json && tsc --noEmit -p packages/publisher/tsconfig.json && tsc --noEmit -p packages/installer/tsconfig.json"
 	},
 	"author": "DaniilSV",
 	"license": "MIT",

@@ -3,7 +3,7 @@
 /node_modules
 /supercell-flash-plugin/source/PluginConfiguration.h
 /bin
-/build_release
+/build-release
 
 *.vcxproj
 *.vcxproj.*

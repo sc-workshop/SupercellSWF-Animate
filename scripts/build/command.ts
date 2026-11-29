@@ -1,6 +1,6 @@
 import type { CommandExtension } from "../manifest/interfaces";
 
-export function build_command(_extension: CommandExtension) {
+export function buildCommand(_extension: CommandExtension) {
 	//const outputFolder = join(extensionDistFolder, name);
 	//if (existsSync(outputFolder))
 	//{
