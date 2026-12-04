@@ -3,18 +3,23 @@
 #include "AnimateWriter.h"
 #include "AtlasWriter.h"
 #include "Module/Module.h"
+#include "core/image/raw_image.h"
+#include "core/math/point.h"
 #include "core/memory/ref.h"
 #include "flash/flash.h"
 
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace sc::Adobe {
     using namespace Animate::Publisher;
@@ -23,6 +28,32 @@ namespace sc::Adobe {
         class CacheManager;
         class SymbolCache;
     }
+
+    // One record per item handed to AtlasGenerator. Used only to turn a
+    // packaging failure into an actionable symbol/size message.
+    struct AtlasItemOrigin {
+        uint16_t shape_id = 0;
+        size_t command_index = std::numeric_limits<size_t>::max();
+        uint32_t texture_index = 0;
+        wk::Image::SizeT width = 0;
+        wk::Image::SizeT height = 0;
+        std::u16string symbol;
+    };
+
+    // One record per external shape command that must be rewritten after the
+    // single shared atlas pass. The command's source UVs plus the cut/proxy
+    // offset are authoritative. External items are added before authored items,
+    // so the generator never replaces them with another item's geometry.
+    // `shape_id` guards against the shape moving out of `shape_index` between
+    // capture and writeback.
+    struct ExternalAtlasItem {
+        uint32_t shape_index = 0;
+        uint32_t command_index = 0;
+        size_t item_index = 0;
+        uint16_t shape_id = 0;
+        wk::Point_t<int32_t> uv_offset;
+        std::vector<wk::Point_t<int32_t>> source_uvs;
+    };
 
     class SCWriter : public SharedWriter {
     public:
@@ -101,8 +132,30 @@ namespace sc::Adobe {
                                      uint16_t& index);
 
     public:
-        uint16_t LoadExternal(fs::path path);
+        /// @brief Loads the target .sc and merges the already-published content into it.
+        /// Runs after cached Animate publishing, before atlas packing and .sc output.
+        void ApplyExternal(const fs::path& path);
         void SetupTextureSettings();
+
+        /// @brief Decodes external textures and adds their sprites/colorfills to
+        /// the item list. Runs before authored items are added so external items
+        /// are never replaced by a deduplicated authored item.
+        /// Implemented in AtlasRepacker.cpp.
+        void AddExternalAtlasItems(std::vector<wk::AtlasGenerator::Item>& items,
+                                   std::vector<AtlasItemOrigin>& origins,
+                                   std::vector<ExternalAtlasItem>& external_items,
+                                   const std::set<uint16_t>& authored_shape_ids);
+
+        /// @brief Rewrites external shape commands to the atlases produced by the
+        /// single shared pass. Implemented in AtlasRepacker.cpp.
+        void WriteExternalAtlasUvs(wk::AtlasGenerator::Generator& generator,
+                                   size_t atlas_count,
+                                   const std::vector<wk::AtlasGenerator::Item>& items,
+                                   const std::vector<ExternalAtlasItem>& external_items);
+
+        /// @brief Drops atlases no shape command still references.
+        /// Implemented in PostProcess.cpp.
+        void RemoveUnusedTextures();
 
     private:
         // Storage for Atlas Generator guys.
@@ -122,9 +175,12 @@ namespace sc::Adobe {
         // library item's linkage, but their baked timelines must stay anonymous.
         std::unordered_set<SymbolContext> m_exported_symbols;
 
-        // Export ids captured from the external base file before new symbols are published.
-        // Rebuilt symbols must reuse these ids instead of getting fresh ids from ResourcePublisher.
+        // Export ids captured from the external target during ApplyExternal().
+        // Rebuilt symbols must reuse these ids when the post-process merge is complete.
         std::unordered_map<std::string, uint16_t> m_external_export_ids;
+
+        // Textures inherited from the external target before the shared atlas pass.
+        size_t m_external_texture_count = 0;
 
         // Thread that constructed the writer, and therefore owns publishing and the window
         const std::thread::id m_owner_thread = std::this_thread::get_id();
@@ -158,6 +214,9 @@ namespace sc::Adobe {
 
         /// @brief Erases display objects rejected by the predicate.
         void EraseObjectsIf(const ObjectPredicate& condition);
+
+        /// @brief Rewrites every display-object id reference in the current swf.
+        void RemapObjectIds(const std::unordered_map<uint16_t, uint16_t>& id_remap);
 
         /// @brief Drops display objects unreachable from current export names.
         void RemoveUnused();

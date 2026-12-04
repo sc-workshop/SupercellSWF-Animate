@@ -1,11 +1,19 @@
 #include "AtlasWriter.h"
 
 #include "Module/SCPluginException.h"
-#include "Reassemble/Atlas.h"
 #include "Writer.h"
 #include "atlas_generator/Generator.h"
 #include "atlas_generator/PackagingException.h"
-#include "core/parallel/enumerate.h"
+
+#include <cmath>
+#include <fmt/format.h>
+#include <limits>
+#include <map>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace sc::Adobe {
     using namespace Animate::Publisher;
@@ -70,13 +78,26 @@ namespace sc::Adobe {
 
         SCConfig& config = SCPlugin::Publisher::ActiveConfig();
         SCPlugin& context = SCPlugin::Instance();
-
         ExportProgress* progress = context.Progress();
 
+        const bool shared_repack = config.exportToExternal && config.repackAtlas;
+        const size_t external_texture_count = m_writer.swf.textures.size();
+
         std::vector<AtlasGenerator::Item> items;
+        std::vector<AtlasItemOrigin> origins;
+        std::vector<ExternalAtlasItem> external_items;
         std::unordered_map<uint16_t, flash::Shape*> shapes_by_id;
         for (flash::Shape& shape : m_writer.swf.shapes)
             shapes_by_id.emplace(shape.id, &shape);
+
+        // External items go first. A deduplicated item copies its source's
+        // vertices and transform, so authored duplicates can safely adopt the
+        // external rectangle while external items never adopt generated geometry.
+        if (shared_repack) {
+            const std::set<uint16_t> authored_shape_ids(m_writer.m_group_shape_ids.begin(),
+                                                        m_writer.m_group_shape_ids.end());
+            m_writer.AddExternalAtlasItems(items, origins, external_items, authored_shape_ids);
+        }
 
         std::vector<size_t> active_groups;
         active_groups.reserve(m_writer.m_graphic_groups.size());
@@ -90,11 +111,13 @@ namespace sc::Adobe {
             active_groups.push_back(group_index);
         }
 
-        std::vector<size_t> group_item_starts;
-        group_item_starts.reserve(active_groups.size());
+        std::vector<size_t> authored_item_starts;
+        authored_item_starts.reserve(active_groups.size());
         for (size_t group_index : active_groups) {
+            const uint16_t shape_id = m_writer.m_group_shape_ids[group_index];
             StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];
-            group_item_starts.push_back(items.size());
+            authored_item_starts.push_back(items.size());
+
             for (size_t i = 0; group.Size() > i; i++) {
                 GraphicItem& item = (GraphicItem&) group[i];
 
@@ -114,6 +137,13 @@ namespace sc::Adobe {
                 } else {
                     throw Exception("Not implemented");
                 }
+
+                AtlasItemOrigin origin;
+                origin.shape_id = shape_id;
+                origin.width = items.back().width();
+                origin.height = items.back().height();
+                origin.symbol = item.Symbol().name;
+                origins.push_back(std::move(origin));
             }
         }
 
@@ -122,7 +152,7 @@ namespace sc::Adobe {
                                                 1.f / config.textureScaleFactor,
                                                 2);
 
-        size_t itemCount = items.size();
+        const size_t itemCount = items.size();
         progress->BeginPhase(ExportPhase::Atlas, itemCount, context.locale.GetU8String("TID_STATUS_SPRITE_PACK"));
 
         generator_config.progress = [progress, itemCount](size_t value) {
@@ -132,79 +162,124 @@ namespace sc::Adobe {
 
         AtlasGenerator::Generator generator(generator_config);
 
-        size_t texture_count = 0;
-
+        size_t atlas_count = 0;
         try {
-            texture_count = generator.generate(items);
+            atlas_count = generator.generate(items);
         } catch (const AtlasGenerator::PackagingException& exception) {
-            // [AtlasGenerator] Reason / symbol name
-            // or in case of unknown exception just reason
-            if (exception.reason() == AtlasGenerator::PackagingException::Reason::Unknown) {
-                throw SCPluginException(wk::StringConverter::ToUTF16(
-                    fmt::format("[AtlasGenerator] {}", context.locale.GetU8String("TID_SWF_ATLAS_UNKNOWN"))));
-            }
-
-            std::u16string reason;
-            std::u16string symbol_name;
-
+            std::string reason = exception.what();
             switch (exception.reason()) {
+                case AtlasGenerator::PackagingException::Reason::Unknown:
+                    reason = context.locale.GetU8String("TID_SWF_ATLAS_UNKNOWN");
+                    break;
                 case AtlasGenerator::PackagingException::Reason::UnsupportedImage:
-                    reason = context.locale.GetString("TID_SWF_ATLAS_UNSUPORTED_IMAGE");
+                    reason = context.locale.GetU8String("TID_SWF_ATLAS_UNSUPORTED_IMAGE");
                     break;
                 case AtlasGenerator::PackagingException::Reason::InvalidPolygon:
-                    reason = context.locale.GetString("TID_SWF_ATLAS_INVALID_POLYGON");
+                    reason = context.locale.GetU8String("TID_SWF_ATLAS_INVALID_POLYGON");
                     break;
                 case AtlasGenerator::PackagingException::Reason::TooBigImage:
-                    reason = context.locale.GetString("TID_SWF_ATLAS_TOO_BIG_IMAGE");
+                    reason = context.locale.GetU8String("TID_SWF_ATLAS_TOO_BIG_IMAGE");
                     break;
                 default:
                     break;
             }
 
-            if (exception.index() != SIZE_MAX) {
-                for (size_t item_index = 0; active_groups.size() > item_index; item_index++) {
-                    const size_t group_index = active_groups[item_index];
-                    StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];
-                    const size_t item_start = group_item_starts[item_index];
-                    for (size_t group_item_index = 0; group.Size() > group_item_index; group_item_index++) {
-                        if (item_start + group_item_index == exception.index()) {
-                            symbol_name = group[group_item_index].Symbol().name;
-                            goto FINALIZE_THROW;
-                        }
-                    }
+            auto find_object = [this](uint16_t id) -> flash::DisplayObject* {
+                try {
+                    return &m_writer.swf.GetDisplayObjectByID(id);
+                } catch (...) {
+                    return nullptr;
                 }
-            } else {
-                symbol_name = context.locale.GetString("TID_SWF_ATLAS_UNKNOWN_SYMBOL");
+            };
+
+            std::map<uint16_t, std::set<std::string>> shape_exports;
+            for (const flash::ExportName& export_name : m_writer.swf.exports) {
+                std::unordered_set<uint16_t> visited;
+                std::function<void(uint16_t)> walk = [&](uint16_t id) {
+                    if (!visited.insert(id).second)
+                        return;
+
+                    flash::DisplayObject* object = find_object(id);
+                    if (!object)
+                        return;
+
+                    if (object->is_shape()) {
+                        shape_exports[object->id].insert(export_name.name.string());
+                        return;
+                    }
+
+                    if (object->is_movieclip()) {
+                        flash::MovieClip& movieclip = static_cast<flash::MovieClip&>(*object);
+                        for (const flash::DisplayObjectInstance& child : movieclip.childrens)
+                            walk(child.id);
+                    }
+                };
+
+                walk(export_name.id);
             }
 
-        FINALIZE_THROW:
+            std::string symbols = context.locale.GetU8String("TID_SWF_ATLAS_UNKNOWN_SYMBOL");
+            std::string details = fmt::format("item={}", exception.index());
+
+            const size_t item_index = exception.index();
+            if (item_index != std::numeric_limits<size_t>::max() && item_index < origins.size()) {
+                const AtlasItemOrigin& origin = origins[item_index];
+
+                if (!origin.symbol.empty()) {
+                    symbols = wk::StringConverter::ToUTF8(origin.symbol);
+                } else {
+                    auto exports = shape_exports.find(origin.shape_id);
+                    if (exports != shape_exports.end() && !exports->second.empty()) {
+                        std::string joined;
+                        for (const std::string& name : exports->second) {
+                            if (!joined.empty())
+                                joined += ", ";
+                            joined += name;
+                        }
+                        symbols = std::move(joined);
+                    }
+                }
+
+                const std::string command = origin.command_index == std::numeric_limits<size_t>::max()
+                                                ? "-"
+                                                : std::to_string(origin.command_index);
+                details = fmt::format("shape={}, command={}, item={}, texture={}, {}x{}",
+                                      origin.shape_id,
+                                      command,
+                                      item_index,
+                                      origin.texture_index,
+                                      origin.width,
+                                      origin.height);
+            }
+
             throw SCPluginException(
-                wk::StringConverter::ToUTF16(fmt::format("[AtlasGenerator] {} \"{}\"",
-                                                         wk::StringConverter::ToUTF8(reason),
-                                                         wk::StringConverter::ToUTF8(symbol_name))));
+                wk::StringConverter::ToUTF16(fmt::format("[AtlasGenerator] {} \"{}\" ({})", reason, symbols, details)));
         }
 
         ThrowIfCancelled(progress);
 
-        for (uint16_t i = 0; texture_count > i; i++) {
+        if (shared_repack)
+            m_writer.swf.textures.clear();
+
+        texture_offset = shared_repack ? 0 : static_cast<uint32_t>(external_texture_count);
+        for (size_t i = 0; atlas_count > i; i++) {
             wk::RawImage& atlas = generator.get_atlas(i);
 
             flash::SWFTexture& texture = m_writer.swf.textures.emplace_back();
             texture.load_from_image(atlas);
         }
 
-        for (size_t item_index = 0; active_groups.size() > item_index; item_index++) {
-            const size_t group_index = active_groups[item_index];
+        for (size_t group_slot = 0; active_groups.size() > group_slot; group_slot++) {
+            const size_t group_index = active_groups[group_slot];
             auto shape_it = shapes_by_id.find(m_writer.m_group_shape_ids[group_index]);
             if (shape_it == shapes_by_id.end())
                 continue;
 
             flash::Shape& shape = *shape_it->second;
             StaticElementsGroup& group = m_writer.m_graphic_groups[group_index];
-            const size_t item_start = group_item_starts[item_index];
 
             for (uint32_t group_item_index = 0; group.Size() > group_item_index; group_item_index++) {
-                AtlasGenerator::Item& atlas_item = items[item_start + group_item_index];
+                AtlasGenerator::Item& atlas_item = items[authored_item_starts[group_slot] + group_item_index];
                 GraphicItem& item = (GraphicItem&) group[group_item_index];
 
                 if (item.IsSprite()) {
@@ -222,10 +297,10 @@ namespace sc::Adobe {
             }
         }
 
-        if (config.exportToExternal && config.repackAtlas) {
-            flash::repackAtlas(m_writer.swf);
+        if (shared_repack) {
+            m_writer.WriteExternalAtlasUvs(generator, atlas_count, items, external_items);
         } else {
-            flash::removeUnusedTextures(m_writer.swf);
+            m_writer.RemoveUnusedTextures();
         }
 
         progress->BeginPhase(ExportPhase::TextureEncode,
@@ -239,8 +314,13 @@ namespace sc::Adobe {
             bool generateStreaming = config.textureEncoding == SWFTexture::TextureEncoding::SupercellTexture &&
                                      config.generateStreamingTexture;
 
-            if (generateStreaming)
-                atlas = texture.raw_image();
+            if (generateStreaming) {
+                // Textures still hold the raw atlas image before encoding().
+                // raw_image() would deep-copy the whole atlas a second time.
+                atlas = std::static_pointer_cast<wk::RawImage>(texture.image());
+                if (!atlas)
+                    throw Exception("Streaming texture requires a raw source atlas");
+            }
 
             texture.encoding(config.textureEncoding);
             if (config.textureEncoding == SWFTexture::TextureEncoding::Raw) {

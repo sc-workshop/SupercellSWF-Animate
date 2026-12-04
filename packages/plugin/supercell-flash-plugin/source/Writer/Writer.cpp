@@ -16,8 +16,11 @@
 #include <cstdio>
 #include <cstring>
 #include <fmt/format.h>
+#include <limits>
+#include <set>
 #include <system_error>
 #include <thread>
+#include <utility>
 
 #if defined(_WIN32) || defined(_WINDOWS)
     #define WIN32_LEAN_AND_MEAN
@@ -69,6 +72,30 @@ namespace {
         for (int i = 0; i < 6; i++) {
             cells[i] = SortableFloat(values[i]) >> CELL_SHIFT;
         }
+    }
+
+    std::set<uint16_t> CollectSwfIds(const sc::flash::SupercellSWF& swf) {
+        std::set<uint16_t> result;
+
+        for (const sc::flash::MovieClip& object : swf.movieclips) {
+            result.insert(object.id);
+            for (const sc::flash::DisplayObjectInstance& child : object.childrens)
+                result.insert(child.id);
+        }
+
+        for (const sc::flash::MovieClipModifier& object : swf.movieclip_modifiers)
+            result.insert(object.id);
+
+        for (const sc::flash::TextField& object : swf.textfields)
+            result.insert(object.id);
+
+        for (const sc::flash::Shape& object : swf.shapes)
+            result.insert(object.id);
+
+        for (const sc::flash::ExportName& export_name : swf.exports)
+            result.insert(export_name.id);
+
+        return result;
     }
 } // namespace
 
@@ -148,10 +175,14 @@ namespace sc::Adobe {
         return wk::CreateRef<SCTextFieldWriter>(*this, symbol);
     }
 
-    uint16_t SCWriter::LoadExternal(fs::path path) {
-        using namespace Animate::DOM;
+    void SCWriter::ApplyExternal(const fs::path& path) {
         SCConfig& config = SCPlugin::Publisher::ActiveConfig();
+
+        // The target file is loaded only now. Upstream symbol publishing has already
+        // completed through the normal cache
         swf.current_file = path;
+        flash::SupercellSWF external;
+        external.current_file = path;
 
         bool isSc2 = false;
         if (config.autoProperties) {
@@ -164,11 +195,12 @@ namespace sc::Adobe {
                     file.read_unsigned_short(); // always 0
                 }
 
+                external.sc2_compile_settings.version = static_cast<flash::Sc2CompileSettings::Version>(scVersion);
                 config.type = SCConfig::SWFType::SC2;
-                swf.load_sc2(file);
+                external.load_sc2(file);
 
-                config.useShortFrames = swf.sc2_compile_settings.use_short_frames;
-                config.lowPrecisionMatrices = swf.sc2_compile_settings.use_half_precision_matrices;
+                config.useShortFrames = external.sc2_compile_settings.use_short_frames;
+                config.lowPrecisionMatrices = external.sc2_compile_settings.use_half_precision_matrices;
             } else {
                 // Yeah i need to paste here whole decompressor function because of this feature
                 {
@@ -192,8 +224,8 @@ namespace sc::Adobe {
                     // Version 3 is zstandard
                     if (version == 3) {
                         config.compression = flash::Signature::Zstandard;
-                        ZstdDecompressor context;
-                        context.decompress(file, swf.stream);
+                        ZstdDecompressor decoder;
+                        decoder.decompress(file, external.stream);
                     } else if (version == 1) // Version 1 is lzma or lzham
                     {
                         std::uint8_t header[lzma::PROPS_SIZE];
@@ -208,39 +240,40 @@ namespace sc::Adobe {
                             props.dict_size_log2 = header[4];
                             props.unpacked_length = unpacked_length;
 
-                            LzhamDecompressor context(props);
-                            context.decompress(file, swf.stream);
+                            LzhamDecompressor decoder(props);
+                            decoder.decompress(file, external.stream);
                         } else {
                             config.compression = flash::Signature::Lzma;
 
-                            LzmaDecompressor context(header, unpacked_length);
-                            context.decompress(file, swf.stream);
+                            LzmaDecompressor decoder(header, unpacked_length);
+                            decoder.decompress(file, external.stream);
                         }
                     } else {
                         throw wk::Exception("Unknown SC1 version");
                     }
                 }
 
-                config.hasExternalTexture = swf.load_sc1(false);
+                config.hasExternalTexture = external.load_sc1(false);
                 if (config.hasExternalTexture)
-                    swf.load_external_texture();
-                swf.stream.clear();
+                    external.load_external_texture();
+                external.stream.clear();
             }
 
             fs::path basename = path.stem();
             fs::path dirname = path.parent_path();
 
-            config.hasExternalTextureFile = swf.use_external_textures;
-            config.hasLowresTexture = swf.use_low_resolution;
-            config.hasMultiresTexture = swf.use_multi_resolution;
-            config.lowResolutionSuffix = swf.low_resolution_suffix.string();
-            config.multiResolutionSuffix = swf.multi_resolution_suffix.string();
+            config.hasExternalTextureFile = external.use_external_textures;
+            config.hasLowresTexture = external.use_low_resolution;
+            config.hasMultiresTexture = external.use_multi_resolution;
+            config.lowResolutionSuffix = external.low_resolution_suffix.string();
+            config.multiResolutionSuffix = external.multi_resolution_suffix.string();
 
-            auto lowresPath = dirname / fs::path(basename).concat(swf.low_resolution_suffix.string()).concat("_tex.sc");
+            auto lowresPath =
+                dirname / fs::path(basename).concat(external.low_resolution_suffix.string()).concat("_tex.sc");
             config.generateLowresTexture = fs::exists(lowresPath);
 
-            if (!swf.textures.empty()) {
-                const auto& texture = swf.textures.front();
+            if (!external.textures.empty()) {
+                const auto& texture = external.textures.front();
                 config.textureEncoding = texture.encoding();
                 if (texture.encoding() == flash::SWFTexture::TextureEncoding::SupercellTexture) {
                     const auto image = std::static_pointer_cast<texture::SupercellTexture>(texture.image());
@@ -248,7 +281,7 @@ namespace sc::Adobe {
                 }
             }
 
-            for (auto& movieclip : swf.movieclips) {
+            for (auto& movieclip : external.movieclips) {
                 if (!movieclip.custom_properties.empty()) {
                     config.writeCustomProperties = true;
                     break;
@@ -256,7 +289,7 @@ namespace sc::Adobe {
             }
 
             movieclip_flag = false;
-            for (auto& movieclip : swf.movieclips) {
+            for (auto& movieclip : external.movieclips) {
                 if (movieclip.unknown_flag) {
                     movieclip_flag = true;
                     break;
@@ -268,11 +301,12 @@ namespace sc::Adobe {
                 isSc2 = flash::SupercellSWF::IsSC2(file);
             }
 
-            swf.load(path);
+            external.load(path);
         }
 
         if (isSc2) {
-            for (auto& shape : swf.shapes) {
+            swf.sc2_compile_settings.version = external.sc2_compile_settings.version;
+            for (auto& shape : external.shapes) {
                 for (auto& command : shape.commands) {
                     command.sort_advanced_vertices();
                 }
@@ -280,99 +314,82 @@ namespace sc::Adobe {
         }
 
         m_external_export_ids.clear();
-        for (const flash::ExportName& export_name : swf.exports) {
+        for (const flash::ExportName& export_name : external.exports)
             m_external_export_ids.emplace(export_name.name.string(), export_name.id);
+
+        std::set<uint16_t> reserved_ids = CollectSwfIds(external);
+        std::set<uint16_t> authored_ids = CollectSwfIds(swf);
+        for (uint16_t shape_id : m_group_shape_ids)
+            authored_ids.insert(shape_id);
+
+        constexpr uint32_t max_id = std::numeric_limits<uint16_t>::max();
+        uint32_t next_free = 1;
+        std::unordered_map<uint16_t, uint16_t> id_shift;
+        for (uint16_t id : authored_ids) {
+            while (next_free <= max_id && reserved_ids.count(static_cast<uint16_t>(next_free)))
+                next_free++;
+
+            if (next_free > max_id) {
+                const size_t reserved_in_range = reserved_ids.size() - (reserved_ids.count(0) != 0 ? 1u : 0u);
+                throw wk::Exception(
+                    fmt::format("External file leaves no room for published symbol ids (need={}, free={})",
+                                authored_ids.size(),
+                                max_id - reserved_in_range));
+            }
+
+            const uint16_t replacement = static_cast<uint16_t>(next_free++);
+            reserved_ids.insert(replacement);
+            id_shift.emplace(id, replacement);
         }
 
-        m_atlas.texture_offset = swf.textures.size();
-        uint16_t idOffset = 0;
-        {
-            for (flash::MovieClip& object : swf.movieclips) {
-                if (object.id > idOffset) {
-                    idOffset = object.id;
-                }
-            }
+        RemapObjectIds(id_shift);
 
-            for (flash::MovieClipModifier& object : swf.movieclip_modifiers) {
-                if (object.id > idOffset) {
-                    idOffset = object.id;
-                }
-            }
+        const uint32_t bank_offset = static_cast<uint32_t>(swf.matrixBanks.size());
+        for (flash::MovieClip& movieclip : external.movieclips)
+            movieclip.bank_index += bank_offset;
 
-            for (flash::TextField& object : swf.textfields) {
-                if (object.id > idOffset) {
-                    idOffset = object.id;
-                }
-            }
+        for (auto& bank : external.matrixBanks)
+            swf.matrixBanks.emplace_back(std::move(bank));
 
-            for (flash::Shape& object : swf.shapes) {
-                if (object.id > idOffset) {
-                    idOffset = object.id;
-                }
-            }
-        }
+        for (auto& shape : external.shapes)
+            swf.shapes.emplace_back(std::move(shape));
 
-        return ++idOffset;
-    }
+        for (auto& movieclip : external.movieclips)
+            swf.movieclips.emplace_back(std::move(movieclip));
 
-    void SCWriter::CollectReferences(ReferenceMap& object_references, uint16_t id) {
-        auto add_reference = [&object_references](uint16_t object_id) {
-            if (!object_references.count(object_id)) {
-                object_references[object_id] = 1;
-            } else {
-                object_references[object_id] += 1;
-            }
-        };
+        for (auto& textfield : external.textfields)
+            swf.textfields.emplace_back(std::move(textfield));
 
-        std::function<void(uint16_t)> process_display_object =
-            [this, &add_reference, &process_display_object](uint16_t object_id) {
-                add_reference(object_id);
+        for (auto& modifier : external.movieclip_modifiers)
+            swf.movieclip_modifiers.emplace_back(std::move(modifier));
 
-                flash::DisplayObject& object = swf.GetDisplayObjectByID(object_id);
-                if (object.is_movieclip()) {
-                    for (flash::DisplayObjectInstance instance : ((flash::MovieClip&) object).childrens) {
-                        process_display_object(instance.id);
-                    }
-                }
-            };
-
-        process_display_object(id);
-    }
-
-    void SCWriter::EraseObjectsIf(const ObjectPredicate& condition) {
-        swf.movieclips.erase(std::remove_if(swf.movieclips.begin(), swf.movieclips.end(), condition),
-                             swf.movieclips.end());
-
-        swf.shapes.erase(std::remove_if(swf.shapes.begin(), swf.shapes.end(), condition), swf.shapes.end());
-
-        swf.movieclip_modifiers.erase(std::remove_if(swf.movieclip_modifiers.begin(),
-                                                     swf.movieclip_modifiers.end(),
-                                                     condition),
-                                      swf.movieclip_modifiers.end());
-
-        swf.textfields.erase(std::remove_if(swf.textfields.begin(), swf.textfields.end(), condition),
-                             swf.textfields.end());
-    }
-
-    void SCWriter::RemoveUnused() {
-        ReferenceMap object_references;
-
+        // Authored export names win. Target-only names stay unchanged.
+        std::unordered_set<std::string> authored_exports;
         for (const flash::ExportName& export_name : swf.exports)
-            CollectReferences(object_references, export_name.id);
+            authored_exports.insert(export_name.name.string());
+        for (auto& export_name : external.exports) {
+            if (!authored_exports.count(export_name.name.string()))
+                swf.exports.emplace_back(std::move(export_name));
+        }
 
-        EraseObjectsIf([&object_references](const flash::DisplayObject& object) {
-            return object_references.count(object.id) == 0;
-        });
+        // Authored atlases are generated later and appended after the target textures.
+        if (!swf.textures.empty())
+            throw wk::Exception("Authored textures must be generated after the external merge");
+
+        for (auto& texture : external.textures)
+            swf.textures.emplace_back(std::move(texture));
+        m_external_texture_count = swf.textures.size();
     }
 
     void SCWriter::RestoreExternalExportIds() {
         if (m_external_export_ids.empty())
             return;
 
-        // Rebuilt roots get fresh ids and overwrite existing export names. Map every fresh root
-        // back to the base id it replaced before RemoveUnused() can prune the original objects.
+        // Published roots were moved into free slots and replaced target exports with
+        // the same name. Map each root back to the target id before pruning the old root.
         std::unordered_map<uint16_t, uint16_t> id_remap;
         std::unordered_set<uint16_t> stale_object_ids;
+        std::unordered_set<uint16_t> restored_base_ids;
 
         for (flash::ExportName& export_name : swf.exports) {
             const auto base_export = m_external_export_ids.find(export_name.name.string());
@@ -397,6 +414,16 @@ namespace sc::Adobe {
                 continue;
             }
 
+            if (!restored_base_ids.emplace(base_id).second) {
+                // A second authored root claims the same target export. Merge its
+                // references into the first root and drop the duplicate root instead
+                // of assigning both roots the same id.
+                id_remap.emplace(current_id, base_id);
+                stale_object_ids.insert(current_id);
+                export_name.id = base_id;
+                continue;
+            }
+
             id_remap.emplace(current_id, base_id);
             stale_object_ids.insert(base_id);
             export_name.id = base_id;
@@ -405,37 +432,11 @@ namespace sc::Adobe {
         if (id_remap.empty())
             return;
 
-        auto remap_id = [&id_remap](uint16_t& id) {
-            auto it = id_remap.find(id);
-            if (it != id_remap.end())
-                id = it->second;
-        };
-
         // Drop the original roots first, otherwise the remapped root would leave duplicate ids.
-        EraseObjectsIf([&stale_object_ids](const flash::DisplayObject& object) {
-            return stale_object_ids.count(object.id) != 0;
-        });
+        EraseObjectsIf(
+            [&stale_object_ids](const flash::DisplayObject& object) { return stale_object_ids.count(object.id) != 0; });
 
-        for (flash::Shape& object : swf.shapes)
-            remap_id(object.id);
-
-        for (flash::TextField& object : swf.textfields)
-            remap_id(object.id);
-
-        for (flash::MovieClipModifier& object : swf.movieclip_modifiers)
-            remap_id(object.id);
-
-        for (flash::MovieClip& object : swf.movieclips) {
-            remap_id(object.id);
-            for (flash::DisplayObjectInstance& instance : object.childrens)
-                remap_id(instance.id);
-        }
-
-        for (uint16_t& shape_id : m_group_shape_ids)
-            remap_id(shape_id);
-
-        for (flash::ExportName& export_name : swf.exports)
-            remap_id(export_name.id);
+        RemapObjectIds(id_remap);
     }
 
     void SCWriter::SetupTextureSettings() {
@@ -588,7 +589,6 @@ namespace sc::Adobe {
         if (swf.exports.empty())
             throw SCPluginException("TID_SWF_NO_EXPORTS", config.exportToExternalPath.string());
 
-        progress->BeginPhase(ExportPhase::TextureDecode, 0, context.locale.GetU8String("TID_PHASE_TEXTURE_DECODE"));
         ThrowIfCancelled(progress);
 
         if (config.exportToExternal) {

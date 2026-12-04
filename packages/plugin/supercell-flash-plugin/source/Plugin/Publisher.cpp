@@ -116,18 +116,6 @@ namespace sc::Adobe {
             progress->BeginPhase(ExportPhase::Committing, total, context.locale.GetU8String("TID_PHASE_COMMITTING"));
         };
 
-        // Handling external base file
-        if (config.exportToExternal) {
-            progress->BeginPhase(ExportPhase::ExternalFile, 0, context.locale.GetU8String("TID_EXTERNAL_FILE_LOAD"));
-
-            if (fs::exists(config.exportToExternalPath)) {
-                uint16_t offset = writer.LoadExternal(config.exportToExternalPath);
-                publisher.SetIdOffset(offset);
-            } else {
-                throw SCPluginException("TID_SWF_MISSING_EXTERNAL_FILE", config.exportToExternalPath.string());
-            }
-        }
-
         ThrowIfCancelled(progress);
 
         size_t documentIndex = 0;
@@ -226,6 +214,17 @@ namespace sc::Adobe {
             }
         }
 
+        if (config.exportToExternal) {
+            progress->BeginPhase(ExportPhase::ExternalFile, 0, context.locale.GetU8String("TID_EXTERNAL_FILE_LOAD"));
+
+            if (!fs::exists(config.exportToExternalPath)) {
+                throw SCPluginException("TID_SWF_MISSING_EXTERNAL_FILE", config.exportToExternalPath.string());
+            }
+
+            writer.ApplyExternal(config.exportToExternalPath);
+        }
+
+        ThrowIfCancelled(progress);
         progress->SetDetail(context.locale.GetU8String("TID_STATUS_SAVE"));
 
         // Finalize the writer: builds atlases and writes the .sc (plus external textures).
