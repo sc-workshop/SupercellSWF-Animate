@@ -48,6 +48,8 @@ namespace sc::Adobe {
                     [_window setTitle:[NSString stringWithUTF8String:title ? title : "Publishing"]];
                     [_window center];
                     [_window setLevel:NSFloatingWindowLevel];
+                    [_window setAcceptsMouseMovedEvents:YES];
+                    [_window setReleasedWhenClosed:NO];
 
                     _view = [[MTKView alloc] initWithFrame:rect device:_device];
                     _view.clearColor = MTLClearColorMake(0.16, 0.16, 0.16, 1.0);
@@ -73,10 +75,15 @@ namespace sc::Adobe {
 
             void PollEvents() override {
                 @autoreleasepool {
+                    // Publish progress is driven by the worker thread, so this must not block
+                    // waiting for the next input event. Drain only what is already queued,
+                    // otherwise rendering and the timer stop until the user clicks something.
+                    NSDate* past = [NSDate distantPast];
                     NSEvent* event = nil;
-                    while ((event = [NSApp nextEventMatchingMask:NSEventMaskUntilDate
-                                                          inMode:NSDefaultRunLoopMode
-                                                         dequeue:YES]) != nil) {
+                    while ((event = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                                      untilDate:past
+                                                         inMode:NSDefaultRunLoopMode
+                                                        dequeue:YES]) != nil) {
                         [NSApp sendEvent:event];
                     }
                 }
@@ -119,6 +126,8 @@ namespace sc::Adobe {
                     }
 
                     [_window setDelegate:nil];
+                    [_window orderOut:nil];
+                    [_window close];
                     [_window release];
                     [_view release];
                     [_delegate release];
