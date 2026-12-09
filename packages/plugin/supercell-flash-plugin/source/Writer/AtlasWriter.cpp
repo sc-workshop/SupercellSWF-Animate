@@ -65,10 +65,10 @@ namespace sc::Adobe {
 
         Item::Transformation<float> transform(0, sliced_item.Translation());
 
-        Container<Container<Vertex>> regions;
+        Container<Item::SlicePath> regions;
         atlas_item.get_9slice(sliced_item.Guides(), regions, transform);
 
-        for (const Container<Vertex>& region : regions) {
+        for (const Item::SlicePath& region : regions) {
             ProcessVertices(shape, region, atlas_item, sliced_item);
         }
     }

@@ -19,8 +19,9 @@ namespace sc::Adobe {
                                 wk::AtlasGenerator::Item::Transformation<int32_t>& transform,
                                 GraphicItem& item);
 
+        template <typename VertexT>
         void ProcessVertices(flash::Shape& shape,
-                             const wk::AtlasGenerator::Container<wk::AtlasGenerator::Vertex>& vertices,
+                             const wk::AtlasGenerator::Container<VertexT>& vertices,
                              wk::AtlasGenerator::Item& atlas_item,
                              GraphicItem& item) {
             using namespace wk;
@@ -34,8 +35,8 @@ namespace sc::Adobe {
 
                 shape_vertex.x = static_cast<float>(vertex.xy.x);
                 shape_vertex.y = static_cast<float>(vertex.xy.y);
-                shape_vertex.u = vertex.uv.u;
-                shape_vertex.v = vertex.uv.v;
+                shape_vertex.u = static_cast<float>(vertex.uv.x);
+                shape_vertex.v = static_cast<float>(vertex.uv.y);
             }
 
             ProcessDrawCommand(shape_command, atlas_item.transform, item);
